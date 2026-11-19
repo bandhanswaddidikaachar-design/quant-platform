@@ -1,0 +1,268 @@
+# QuantOS v3.0 — Local Development Spine (< 1.5 GB RAM Total Budget)
+#
+# Memory Budget Sum: 256 + 96 + 96 + 128 + 128 + 192 + 160 + 112 + 160 + 128 = 1,456 MiB (1.42 GiB)
+# License Compliance: 100% Permissive OSS (PostgreSQL, Apache-2.0, BSD-3-Clause, MIT, isolated MPL-2.0).
+# ZERO AGPL / GPL / SSPL / RSAL / BSL container images.
+#
+# Host Port Map (verified collision-free against all 11 REPO_MANIFEST.json files):
+#   5432  postgres (pgvector)
+#   6379  valkey
+#   14222 nats client (container :4222; host :14222 avoids quant-pim callScreener :4222)
+#   8222  nats HTTP monitoring
+#   4433  ory-kratos public     | 4434 ory-kratos admin
+#   4444  ory-hydra public JWKS | 4445 ory-hydra admin
+#   7700  meilisearch
+#   9000  rustfs S3 API         | 9001 rustfs console
+#   8200  openbao secrets API
+#   8428  victoriametrics
+#   8080  perses dashboards
+
+name: quant-os-spine
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: quant-spine-postgres
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      POSTGRES_USER: ${QUANT_PG_USER:-quant}
+      POSTGRES_PASSWORD: ${QUANT_PG_PASSWORD:-quant_local_dev_only}
+      POSTGRES_DB: quant_platform
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - max_connections=60
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - quant_pg_data:/var/lib/postgresql/data
+      - ./postgres/init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${QUANT_PG_USER:-quant} -d quant_platform"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - quant-spine
+
+  valkey:
+    image: valkey/valkey:8.0-alpine
+    container_name: quant-spine-valkey
+    restart: unless-stopped
+    mem_limit: 96m
+    command:
+      - valkey-server
+      - --maxmemory
+      - 64mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --save
+      - ""
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - quant-spine
+
+  nats:
+    image: nats:2.10-alpine
+    container_name: quant-spine-nats
+    restart: unless-stopped
+    mem_limit: 96m
+    command:
+      - -js
+      - -sd
+      - /data
+      - -m
+      - "8222"
+      - --max_payload
+      - 4MB
+    ports:
+      - "127.0.0.1:${QUANT_NATS_PORT:-14222}:4222"
+      - "127.0.0.1:8222:8222"
+    volumes:
+      - quant_nats_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8222/healthz | grep -q ok"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - quant-spine
+
+  ory-kratos:
+    image: oryd/kratos:v1.3.1
+    container_name: quant-spine-kratos
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DSN: postgres://${QUANT_PG_USER:-quant}:${QUANT_PG_PASSWORD:-quant_local_dev_only}@postgres:5432/quant_identity?sslmode=disable
+      SECRETS_COOKIE: ${QUANT_KRATOS_COOKIE_SECRET:-quant-local-dev-cookie-secret-32b}
+      SECRETS_CIPHER: ${QUANT_KRATOS_CIPHER_SECRET:-quant-local-dev-cipher-secret-32b}
+    command: serve -c /etc/config/kratos/kratos.yml --dev --watch-courier
+    ports:
+      - "127.0.0.1:4433:4433"
+      - "127.0.0.1:4434:4434"
+    volumes:
+      - ./ory/kratos.yml:/etc/config/kratos/kratos.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4433/health/ready | grep -q ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - quant-spine
+
+  ory-hydra:
+    image: oryd/hydra:v2.3.0
+    container_name: quant-spine-hydra
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DSN: postgres://${QUANT_PG_USER:-quant}:${QUANT_PG_PASSWORD:-quant_local_dev_only}@postgres:5432/quant_identity?sslmode=disable
+      URLS_SELF_ISSUER: ${QUANT_HYDRA_ISSUER:-http://127.0.0.1:4444}
+      URLS_CONSENT: http://127.0.0.1:3000/auth/consent
+      URLS_LOGIN: http://127.0.0.1:3000/auth/login
+      SECRETS_SYSTEM: ${QUANT_HYDRA_SYSTEM_SECRET:-quant-local-dev-hydra-secret-32b!}
+      STRATEGIES_ACCESS_TOKEN: jwt
+      OIDC_SUBJECT_IDENTIFIERS_SUPPORTED_TYPES: public
+    command: serve all --dev
+    ports:
+      - "127.0.0.1:4444:4444"
+      - "127.0.0.1:4445:4445"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4444/health/ready | grep -q ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - quant-spine
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.12
+    container_name: quant-spine-meilisearch
+    restart: unless-stopped
+    mem_limit: 192m
+    environment:
+      MEILI_ENV: development
+      MEILI_MASTER_KEY: ${QUANT_MEILI_MASTER_KEY:-quant-local-dev-meili-master-key}
+      MEILI_MAX_INDEXING_MEMORY: 128MiB
+      MEILI_NO_ANALYTICS: "true"
+    ports:
+      - "127.0.0.1:7700:7700"
+    volumes:
+      - quant_meili_data:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7700/health | grep -q available"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - quant-spine
+
+  rustfs:
+    image: rustfs/rustfs:1.0.0-alpha.17
+    container_name: quant-spine-rustfs
+    restart: unless-stopped
+    mem_limit: 160m
+    environment:
+      RUSTFS_ACCESS_KEY: ${QUANT_S3_ACCESS_KEY:-quantadmin}
+      RUSTFS_SECRET_KEY: ${QUANT_S3_SECRET_KEY:-quantadmin_local_dev}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+    command: ["/data"]
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - quant_rustfs_data:/data
+    networks:
+      - quant-spine
+
+  openbao:
+    image: openbao/openbao:2.1.0
+    container_name: quant-spine-openbao
+    restart: unless-stopped
+    mem_limit: 112m
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: ${QUANT_OPENBAO_DEV_TOKEN:-quant-local-dev-openbao-token}
+      BAO_DEV_LISTEN_ADDRESS: "0.0.0.0:8200"
+    command: server -dev
+    ports:
+      - "127.0.0.1:8200:8200"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8200/v1/sys/health | grep -q initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - quant-spine
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.110.0
+    container_name: quant-spine-victoriametrics
+    restart: unless-stopped
+    mem_limit: 160m
+    command:
+      - -storageDataPath=/victoria-metrics-data
+      - -retentionPeriod=7d
+      - -memory.allowedPercent=60
+      - -httpListenAddr=:8428
+    ports:
+      - "127.0.0.1:8428:8428"
+    volumes:
+      - quant_vm_data:/victoria-metrics-data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8428/health | grep -q OK"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - quant-spine
+
+  perses:
+    image: persesdev/perses:v0.50.0
+    container_name: quant-spine-perses
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      - victoriametrics
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - quant_perses_data:/perses
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/v1/health | grep -q ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - quant-spine
+
+networks:
+  quant-spine:
+    driver: bridge
+
+volumes:
+  quant_pg_data:
+  quant_nats_data:
+  quant_meili_data:
+  quant_rustfs_data:
+  quant_vm_data:
+  quant_perses_data:

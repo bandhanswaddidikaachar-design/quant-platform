@@ -1,0 +1,21 @@
+{
+  "name": "@quant/quant-pay",
+  "version": "3.0.0",
+  "private": true,
+  "description": "QuantOS v3.0 Double-Entry Financial Ledger, Fail-Closed UsageGate, Marketplace Revenue Splits, Payouts, Hyperswitch & OpenMeter Service",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "scripts": {
+    "dev": "tsc && node dist/src/server.js",
+    "build": "tsc",
+    "start": "node dist/src/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

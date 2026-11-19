@@ -1,0 +1,21 @@
+{
+  "name": "@quant/platform-root",
+  "version": "3.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "status": "node infra/quant-dev.mjs status",
+    "ports": "node infra/quant-dev.mjs ports",
+    "check:licenses": "node tools/license-firewall/check-licenses.mjs --root ..",
+    "test:licenses": "node --test tools/license-firewall/license-firewall.test.mjs",
+    "typecheck:sdk": "pnpm --dir packages/core-sdk exec tsc --noEmit",
+    "typecheck:pay": "pnpm --dir services/quant-pay exec tsc --noEmit",
+    "typecheck:router": "pnpm --dir services/quant-router exec tsc --noEmit",
+    "typecheck:all": "pnpm run typecheck:sdk && pnpm run typecheck:pay && pnpm run typecheck:router",
+    "test:sdk": "pnpm --dir packages/core-sdk test",
+    "test:pay": "pnpm --dir services/quant-pay test",
+    "test:router": "pnpm --dir services/quant-router test",
+    "test:all": "pnpm run test:licenses && pnpm run test:sdk && pnpm run test:pay && pnpm run test:router"
+  }
+}

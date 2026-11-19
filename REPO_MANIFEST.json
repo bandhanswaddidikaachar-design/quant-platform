@@ -1,0 +1,106 @@
+{
+  "schemaVersion": "1.0.0",
+  "name": "quant-platform",
+  "wave": "W0",
+  "role": "Unified OS Spine (Core SDK, Identity, QuantPay, QuantRouter, QuantMemory, QuantSearch, QuantShield, Infra/CI)",
+  "domains": [
+    "auth.quantrinity.in",
+    "pay.quantrinity.in",
+    "router.quantrinity.in",
+    "api.quantrinity.in"
+  ],
+  "ports": {
+    "identity": 4001,
+    "pay": 4002,
+    "router": 4003,
+    "memory": 4004,
+    "search": 4005,
+    "shield": 4006
+  },
+  "databases": [
+    "quant_identity",
+    "quant_pay",
+    "quant_router",
+    "quant_memory",
+    "quant_shield"
+  ],
+  "natsPrefix": "quant.platform",
+  "mcpEndpoint": "/mcp",
+  "upstreams": [
+    {
+      "repo": "ory/kratos",
+      "license": "Apache-2.0",
+      "pattern": "sidecar"
+    },
+    {
+      "repo": "ory/hydra",
+      "license": "Apache-2.0",
+      "pattern": "sidecar"
+    },
+    {
+      "repo": "juspay/hyperswitch",
+      "license": "Apache-2.0",
+      "pattern": "soft-fork"
+    },
+    {
+      "repo": "tigerbeetle/tigerbeetle",
+      "license": "Apache-2.0",
+      "pattern": "sidecar"
+    },
+    {
+      "repo": "formancehq/ledger",
+      "license": "MIT",
+      "pattern": "sidecar"
+    },
+    {
+      "repo": "openmeterio/openmeter",
+      "license": "Apache-2.0",
+      "pattern": "sidecar"
+    },
+    {
+      "repo": "cheaper-inference/omniroute",
+      "license": "MIT",
+      "pattern": "hard-ui-fork"
+    },
+    {
+      "repo": "maximhq/bifrost",
+      "license": "Apache-2.0",
+      "pattern": "soft-fork"
+    },
+    {
+      "repo": "nats-io/nats-server",
+      "license": "Apache-2.0",
+      "pattern": "sidecar"
+    },
+    {
+      "repo": "qdrant/qdrant",
+      "license": "Apache-2.0",
+      "pattern": "sidecar"
+    },
+    {
+      "repo": "meilisearch/meilisearch",
+      "license": "MIT",
+      "pattern": "sidecar"
+    },
+    {
+      "repo": "corazawaf/coraza",
+      "license": "Apache-2.0",
+      "pattern": "sidecar"
+    },
+    {
+      "repo": "openbao/openbao",
+      "license": "MPL-2.0",
+      "pattern": "sidecar"
+    },
+    {
+      "repo": "VictoriaMetrics/VictoriaMetrics",
+      "license": "Apache-2.0",
+      "pattern": "sidecar"
+    },
+    {
+      "repo": "perses/perses",
+      "license": "Apache-2.0",
+      "pattern": "sidecar"
+    }
+  ]
+}

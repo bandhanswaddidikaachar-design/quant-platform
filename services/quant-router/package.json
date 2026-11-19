@@ -1,0 +1,21 @@
+{
+  "name": "@quant/quant-router",
+  "version": "3.0.0",
+  "private": true,
+  "description": "QuantOS v3.0 OmniRoute + Bifrost BYO-Subscription Universal AI Proxy with AES-256-GCM Vault, Cooldown Failover, and Quant Credits Fallback",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "scripts": {
+    "dev": "tsc && node dist/src/server.js",
+    "build": "tsc",
+    "start": "node dist/src/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

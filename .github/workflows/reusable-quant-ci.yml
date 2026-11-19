@@ -1,0 +1,154 @@
+name: Reusable QuantOS CI & License Firewall
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: "Node.js major version"
+        required: false
+        type: string
+        default: "24"
+      pnpm-version:
+        description: "pnpm version"
+        required: false
+        type: string
+        default: "10"
+      working-directory:
+        description: "Package/service directory inside the calling repository"
+        required: false
+        type: string
+        default: "."
+      run-typecheck:
+        description: "Run TypeScript strict typecheck (tsc --noEmit)"
+        required: false
+        type: boolean
+        default: true
+      run-tests:
+        description: "Run Vitest / unit test suite"
+        required: false
+        type: boolean
+        default: true
+      run-build:
+        description: "Run production build step"
+        required: false
+        type: boolean
+        default: false
+      platform-ref:
+        description: "Ref of quantrinitylab/quant-platform providing the License Firewall"
+        required: false
+        type: string
+        default: "main"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quant-ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.working-directory }}
+  cancel-in-progress: true
+
+jobs:
+  license-firewall:
+    name: QuantOS Permissive License Firewall
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout calling repository
+        uses: actions/checkout@v4
+        with:
+          path: target-repo
+
+      - name: Checkout quant-platform license firewall (if external repo)
+        if: github.repository != 'quantrinitylab/quant-platform'
+        uses: actions/checkout@v4
+        with:
+          repository: quantrinitylab/quant-platform
+          ref: ${{ inputs.platform-ref }}
+          sparse-checkout: |
+            tools/license-firewall
+          path: quant-platform-tools
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Enforce QuantOS Permissive License Firewall (Fail-Closed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.repository }}" = "quantrinitylab/quant-platform" ]; then
+            FIREWALL="target-repo/tools/license-firewall/check-licenses.mjs"
+          else
+            FIREWALL="quant-platform-tools/tools/license-firewall/check-licenses.mjs"
+          fi
+          node "$FIREWALL" --root target-repo --strict-manifests
+
+      - name: Validate REPO_MANIFEST.json schema and internal port uniqueness
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const manifest = JSON.parse(fs.readFileSync("target-repo/REPO_MANIFEST.json", "utf8"));
+            const required = ["schemaVersion", "name", "wave", "domains", "ports", "databases", "natsPrefix", "upstreams"];
+            for (const key of required) {
+              if (!(key in manifest)) {
+                throw new Error(`REPO_MANIFEST.json missing required key: ${key}`);
+              }
+            }
+            const seen = new Set();
+            for (const [svc, port] of Object.entries(manifest.ports)) {
+              if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+                throw new Error(`Invalid port for ${svc}: ${port}`);
+              }
+              if (seen.has(port)) {
+                throw new Error(`Duplicate port ${port} inside ${manifest.name}`);
+              }
+              seen.add(port);
+            }
+            console.log(`Manifest verified: ${manifest.name} (${manifest.wave}) with ${seen.size} unique port(s).`);
+          '
+
+  typecheck-and-test:
+    name: Typecheck & Test (${{ inputs.working-directory }})
+    needs: [license-firewall]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ inputs.pnpm-version }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: pnpm
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm install
+          fi
+
+      - name: Strict TypeScript Typecheck
+        if: inputs.run-typecheck
+        shell: bash
+        run: pnpm exec tsc --noEmit
+
+      - name: Run Test Suite
+        if: inputs.run-tests
+        shell: bash
+        run: pnpm test
+
+      - name: Production Build
+        if: inputs.run-build
+        shell: bash
+        run: pnpm run build
