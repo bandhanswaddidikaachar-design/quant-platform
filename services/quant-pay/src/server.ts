@@ -27,6 +27,7 @@ import {
   type PayoutServiceOptions,
 } from './marketplace.js';
 import { UsageGate, type UsageGateOptions } from './usage-gate.js';
+import { renderQuantPayHtml } from './quant-pay-ui.js';
 
 export interface McpToolDescriptor {
   readonly name: string;
@@ -303,6 +304,14 @@ export function createQuantPayServer(options: QuantPayServerOptions = {}): Quant
       const method = req.method ?? 'GET';
       const parsedUrl = new URL(req.url ?? '/', 'http://localhost');
       const pathname = parsedUrl.pathname;
+
+      // GET / — Standalone QuantPay Financial Core Obsidian Console UI
+      if ((method === 'GET' || method === 'HEAD') && (pathname === '/' || pathname === '')) {
+        const html = renderQuantPayHtml();
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-powered-by': 'QuantPay/3.0' });
+        if (method === 'HEAD') res.end(); else { res.write(html); res.end(); }
+        return;
+      }
 
       // GET /health
       if (method === 'GET' && pathname === '/health') {

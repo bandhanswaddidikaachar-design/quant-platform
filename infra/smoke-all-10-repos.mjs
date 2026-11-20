@@ -173,19 +173,17 @@ async function main() {
       `\n[PASS 1/7] QuantAI Live MCP Discovery: aggregated ${aiCatalog.body.count} typed tools across ALL 11 standalone services!`
     );
 
-    // 2. Standalone Flagship Web UIs (QuantMail 4-Pane + QuantPIM AI Call Screener)
-    const mailUi = await fetch(`${mailUrl}/`);
-    assert.equal(mailUi.status, 200);
-    const mailHtml = await mailUi.text();
-    assert.ok(mailHtml.includes('data-architecture="4-pane-outlook-benchmark"'));
-    assert.ok(!mailHtml.includes("3004"), "Standalone QuantMail UI must not link to removed Workplace port 3004");
-
-    const pimUi = await fetch(`${pimUrl}/`);
-    assert.equal(pimUi.status, 200);
-    const pimHtml = await pimUi.text();
-    assert.ok(pimHtml.includes('data-app="quant-pim"'));
-    assert.ok(!pimHtml.includes("3004"), "Standalone QuantPIM UI must not link to removed Workplace port 3004");
-    console.log("[PASS 2/7] Standalone Obsidian Flagship UIs: QuantMail (4-pane) & QuantPIM (AI Call Screener) live & independent!");
+    // 2. Verify ALL 12 Standalone Flagship Luxury Obsidian Web UIs (`GET /`)
+    for (const [label, url] of allServices) {
+      const uiRes = await fetch(`${url}/`);
+      assert.equal(uiRes.status, 200, `${label} GET / UI failed (${uiRes.status})`);
+      assert.ok((uiRes.headers.get("content-type") || "").includes("text/html"), `${label} GET / not text/html`);
+      const html = await uiRes.text();
+      assert.ok(html.includes("#090A0E") && html.includes("#FF7A00"), `${label} UI missing Obsidian tokens`);
+      assert.ok(!html.includes("3004"), `${label} UI must NOT reference removed Workplace port 3004`);
+      assert.ok(!/rotten tomatoes|faire|artcraft|photocraft|deckcraft|truecaller/i.test(html), `${label} UI leaked mock/trademark`);
+    }
+    console.log("[PASS 2/7] ALL 12 Standalone Luxury Obsidian Web UIs (GET /): 12/12 LIVE 200 OK, zero Workplace links, zero trademarks!");
 
     // 3. Standalone Productivity Engines (Mail + Drive + PIM + Dev)
     const accRes = await jsonReq(`${mailUrl}/v1/accounts`, {

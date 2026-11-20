@@ -19,6 +19,7 @@ import {
   type QuantRouterEngineOptions,
 } from './pool-router.js';
 import type { CredentialAuthType } from './vault.js';
+import { renderQuantRouterHtml } from './quant-router-ui.js';
 
 export interface McpToolDescriptor {
   readonly name: string;
@@ -198,6 +199,14 @@ export function createQuantRouterServer(
       const method = req.method ?? 'GET';
       const parsedUrl = new URL(req.url ?? '/', 'http://localhost');
       const pathname = parsedUrl.pathname;
+
+      // GET / — Standalone QuantRouter BYO AI Proxy Obsidian Console UI
+      if ((method === 'GET' || method === 'HEAD') && (pathname === '/' || pathname === '')) {
+        const html = renderQuantRouterHtml();
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-powered-by': 'QuantRouter/3.0' });
+        if (method === 'HEAD') res.end(); else { res.write(html); res.end(); }
+        return;
+      }
 
       // GET /health
       if (method === 'GET' && pathname === '/health') {

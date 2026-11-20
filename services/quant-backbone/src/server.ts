@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { QuantMemoryEngine, type InterestSignalInput, type SemanticChunkInput } from './quant-memory.js';
 import { QuantSearchEngine, type SearchDocument } from './quant-search.js';
 import { QuantShieldEngine, type MediaSafetyCheckInput, type WafInspectInput } from './quant-shield.js';
+import { renderQuantBackboneHtml } from './quant-backbone-ui.js';
 
 export const QUANT_BACKBONE_MCP_TOOLS = Object.freeze([
   {
@@ -61,6 +62,14 @@ export function createQuantBackboneServer(): QuantBackboneServer {
     const pathname = url.pathname;
 
     try {
+      // GET / — Standalone QuantBackbone Obsidian Console UI
+      if ((method === 'GET' || method === 'HEAD') && (pathname === '/' || pathname === '')) {
+        const html = renderQuantBackboneHtml();
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-powered-by': 'QuantBackbone/3.0' });
+        if (method === 'HEAD') res.end(); else { res.write(html); res.end(); }
+        return;
+      }
+
       if (method === 'GET' && pathname === '/health') {
         sendJson(res, 200, { status: 'ok', service: 'quant-backbone', components: ['memory', 'search', 'shield'] });
         return;

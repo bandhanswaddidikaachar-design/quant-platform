@@ -124,8 +124,7 @@ async function startAll() {
     console.log("  QUANT-OS v3.0 — ALL 12 STANDALONE SERVICES LIVE (10 SEPARATE REPOS)");
     console.log("========================================================================");
     for (const svc of running) {
-      const tag = svc.ui ? "  <-- LIVE WEB UI" : "";
-      console.log(`  ${svc.name.padEnd(16)} : ${svc.url}${tag}`);
+      console.log(`  ${svc.name.padEnd(16)} : ${svc.url}  <-- STANDALONE LIVE WEB UI + API`);
     }
     console.log("------------------------------------------------------------------------");
     console.log(`  QuantAI MCP Catalog : ${catalogJson.count ?? 0} live typed tools across 11 services`);
