@@ -94,30 +94,27 @@ describe('Luxury Industrial Obsidian Design Tokens', () => {
   });
 });
 
-describe('Canonical 11-Repo & 19-App QuantOS Registry', () => {
-  it('registers exactly 11 repositories and 19 flagship applications with zero port collisions', () => {
-    expect(Object.keys(QUANT_REPOS)).toHaveLength(11);
-    expect(Object.keys(QUANT_APPS)).toHaveLength(19);
-    expect(QUANT_REPO_LIST).toHaveLength(11);
-    expect(QUANT_APP_LIST).toHaveLength(19);
+describe('Canonical 10-Repo & 18-App Standalone QuantOS Registry', () => {
+  it('registers exactly 10 standalone repositories and 18 flagship applications with zero port collisions', () => {
+    expect(Object.keys(QUANT_REPOS)).toHaveLength(10);
+    expect(Object.keys(QUANT_APPS)).toHaveLength(18);
+    expect(QUANT_REPO_LIST).toHaveLength(10);
+    expect(QUANT_APP_LIST).toHaveLength(18);
     expect(Object.keys(QUANT_PLATFORM_SERVICES)).toHaveLength(4);
     expect(detectPortCollisions()).toEqual([]);
     expect(getAllAllocatedPorts().length).toBeGreaterThanOrEqual(25);
   });
 
-  it('maps every app to a valid repo and maintains strict zero-DB thin shell for quant-workplace', () => {
+  it('maps every standalone app to a valid isolated repo with its own database and MCP endpoint', () => {
     for (const app of QUANT_APP_LIST) {
       const repo = getRepo(app.repoId);
       expect(repo).toBeDefined();
       expect(repo.apps).toContain(app.id);
       expect(repo.domains).toContain(app.domain);
+      expect(repo.databases.length).toBeGreaterThanOrEqual(1);
     }
 
-    const workplace = getApp('quant-workplace');
-    expect(workplace.database).toBeNull();
-    expect(workplace.mcpEndpoint).toBeNull();
-    expect(getRepo('quant-workplace').databases).toEqual([]);
-    expect(getMcpEndpointUrl('quant-workplace')).toBeNull();
+    expect(getMcpEndpointUrl('quant-mail')).toBe('https://quantmail.in/mcp');
   });
 
   it('supports domain, wave, repo, and MCP endpoint lookups cleanly', () => {

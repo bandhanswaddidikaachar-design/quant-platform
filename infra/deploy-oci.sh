@@ -7,8 +7,7 @@
 #   2. Runs the QuantOS Permissive License Firewall & Port Audit (fails closed)
 #   3. Boots the Shared Infra Spine (`docker-compose.spine.yml`, <= 1.5 GiB RAM)
 #   4. Applies ALL 10 isolated PostgreSQL domain schemas (`db/001_init.sql`)
-#      (Note: `quant-workplace` strictly has ZERO database per ADR-003)
-#   5. Builds & launches all 11 independent hardened domain service containers
+#   5. Builds & launches all 10 independent hardened domain service containers
 # ==============================================================================
 set -euo pipefail
 
@@ -57,8 +56,8 @@ for repo in "${STATEFUL_REPOS[@]}"; do
   docker exec -i "${POSTGRES_CONTAINER}" psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" < "${sql_file}"
 done
 
-echo "=== [5/5] Building All 11 Hardened Non-Root Service Images ==="
-ALL_REPOS=("${STATEFUL_REPOS[@]}" quant-workplace)
+echo "=== [5/5] Building All 10 Hardened Non-Root Service Images ==="
+ALL_REPOS=("${STATEFUL_REPOS[@]}")
 for repo in "${ALL_REPOS[@]}"; do
   echo "  -> Building quantrinitylab/${repo}:3.0.0"
   docker build -t "quantrinitylab/${repo}:3.0.0" "${QUANT_ROOT}/${repo}"
@@ -66,5 +65,5 @@ done
 
 echo "=============================================================================="
 echo " QuantOS v3.0 OCI Bootstrap COMPLETE! All 10 isolated DB schemas applied and"
-echo " all 11 hardened service images built cleanly."
+echo " all 10 hardened service images built cleanly."
 echo "=============================================================================="

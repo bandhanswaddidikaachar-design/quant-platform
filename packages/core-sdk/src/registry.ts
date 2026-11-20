@@ -1,9 +1,9 @@
 /**
- * QuantOS v3.0 — Canonical 11-Repo & 19-App Registry
+ * QuantOS v3.0 — Canonical 10-Repo & 18-App Standalone Registry
  *
  * Single source of truth for repository boundaries, live domains, allocated ports,
  * rollout waves, NATS JetStream prefixes, Quanty MCP endpoints, and isolated
- * PostgreSQL databases. Synchronized 1:1 with all 11 REPO_MANIFEST.json files.
+ * PostgreSQL databases. Synchronized 1:1 with all 10 REPO_MANIFEST.json files.
  */
 
 export type QuantWave = 'W0' | 'W1' | 'W2' | 'W3';
@@ -15,7 +15,6 @@ export type QuantRepoId =
   | 'quant-drive'
   | 'quant-pim'
   | 'quant-dev'
-  | 'quant-workplace'
   | 'quant-ai'
   | 'quant-chat'
   | 'quant-studio'
@@ -31,7 +30,6 @@ export type QuantAppId =
   | 'quant-contacts'
   | 'quant-git'
   | 'quant-store'
-  | 'quant-workplace'
   | 'quant-ai'
   | 'quant-chat'
   | 'quant-maps'
@@ -204,19 +202,6 @@ export const QUANT_REPOS: Readonly<Record<QuantRepoId, QuantRepoSpec>> = {
     natsPrefix: 'quant.dev',
     mcpEndpoint: '/mcp',
     apps: ['quant-git', 'quant-store'],
-  },
-  'quant-workplace': {
-    id: 'quant-workplace',
-    wave: 'W2',
-    role: 'Thin Zero-DB Federated Workspace Shell built AFTER Mail, Drive, Calendar, Contacts, and Git are live',
-    domains: ['workplace.quantrinity.in'],
-    ports: {
-      web: 3004,
-    },
-    databases: [],
-    natsPrefix: 'quant.workplace',
-    mcpEndpoint: null,
-    apps: ['quant-workplace'],
   },
   'quant-ai': {
     id: 'quant-ai',
@@ -423,20 +408,6 @@ export const QUANT_APPS: Readonly<Record<QuantAppId, QuantAppSpec>> = {
     mcpEndpoint: '/mcp',
     accentColor: '#A855F7',
     summary: 'Marketplace for Mini-Apps, Quanty MCP skills, and AI models',
-  },
-  'quant-workplace': {
-    id: 'quant-workplace',
-    displayName: 'QuantWorkplace',
-    repoId: 'quant-workplace',
-    wave: 'W2',
-    domain: 'workplace.quantrinity.in',
-    ports: { web: 3004 },
-    primaryPort: 3004,
-    database: null,
-    natsPrefix: 'quant.workplace',
-    mcpEndpoint: null,
-    accentColor: '#FF7A00',
-    summary: 'Thin zero-DB federated workspace shell uniting Mail, Drive, Calendar, Contacts, and Git',
   },
   'quant-ai': {
     id: 'quant-ai',

@@ -1,6 +1,5 @@
 -- QuantOS v3.0 — Isolated Per-Module PostgreSQL Databases
 -- Every domain module owns its isolated database schema from Day 1.
--- Note: quant-workplace is intentionally zero-DB (thin federated shell).
 
 SELECT 'CREATE DATABASE quant_identity' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'quant_identity')\gexec
 SELECT 'CREATE DATABASE quant_pay' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'quant_pay')\gexec

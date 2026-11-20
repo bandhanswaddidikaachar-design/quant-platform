@@ -28,7 +28,6 @@ const REPOS = [
   "quant-drive",
   "quant-pim",
   "quant-dev",
-  "quant-workplace",
   "quant-ai",
   "quant-chat",
   "quant-studio",
@@ -154,7 +153,7 @@ async function main() {
   }
 
   console.log("------------------------------------------------------------------------");
-  console.log(`Total repositories processed: ${REPOS.length} / 11 (${opts.dryRun ? "DRY-RUN PASS" : "LIVE PUSH COMPLETE"})`);
+  console.log(`Total repositories processed: ${REPOS.length} / 10 (${opts.dryRun ? "DRY-RUN PASS" : "LIVE PUSH COMPLETE"})`);
 }
 
 main().catch((err) => {

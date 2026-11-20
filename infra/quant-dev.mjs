@@ -21,7 +21,6 @@ const CANONICAL_REPOS = [
   'quant-drive',
   'quant-pim',
   'quant-dev',
-  'quant-workplace',
   'quant-ai',
   'quant-chat',
   'quant-studio',
