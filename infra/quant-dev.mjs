@@ -25,6 +25,7 @@ const CANONICAL_REPOS = [
   'quant-chat',
   'quant-studio',
   'quant-social',
+  'quant-wave',
 ];
 
 const IGNORED_DIRS = new Set([
