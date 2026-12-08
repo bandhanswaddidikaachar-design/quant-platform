@@ -3,6 +3,11 @@ name: Reusable QuantOS CI & License Firewall
 on:
   workflow_call:
     inputs:
+      repo_name:
+        description: "Calling repository short name (informational; callers pass it)"
+        required: false
+        type: string
+        default: ""
       node-version:
         description: "Node.js major version"
         required: false
@@ -34,7 +39,7 @@ on:
         type: boolean
         default: false
       platform-ref:
-        description: "Ref of quantrinitylab/quant-platform providing the License Firewall"
+        description: "Deprecated, ignored. Kept so existing callers stay valid; the firewall action ref is fixed in this file."
         required: false
         type: string
         default: "main"
@@ -56,31 +61,17 @@ jobs:
         with:
           path: target-repo
 
-      - name: Checkout quant-platform license firewall (if external repo)
-        if: github.repository != 'quantrinitylab/quant-platform'
-        uses: actions/checkout@v4
-        with:
-          repository: quantrinitylab/quant-platform
-          ref: ${{ inputs.platform-ref }}
-          sparse-checkout: |
-            tools/license-firewall
-          path: quant-platform-tools
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: ${{ inputs.node-version }}
 
+      # The caller's GITHUB_TOKEN cannot clone this private repo, so the firewall
+      # is fetched as an action (allowed by this repo's Actions access setting).
       - name: Enforce QuantOS Permissive License Firewall (Fail-Closed)
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "${{ github.repository }}" = "quantrinitylab/quant-platform" ]; then
-            FIREWALL="target-repo/tools/license-firewall/check-licenses.mjs"
-          else
-            FIREWALL="quant-platform-tools/tools/license-firewall/check-licenses.mjs"
-          fi
-          node "$FIREWALL" --root target-repo --strict-manifests
+        uses: quantrinitylab/quant-platform/.github/actions/license-firewall@main
+        with:
+          root: target-repo
 
       - name: Validate REPO_MANIFEST.json schema and internal port uniqueness
         shell: bash
