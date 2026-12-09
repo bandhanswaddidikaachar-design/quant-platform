@@ -7,3 +7,4 @@ export * from './registry.js';
 export * from './events.js';
 export * from './auth.js';
 export * from './mcp.js';
+export * from './quant-id/index.js';

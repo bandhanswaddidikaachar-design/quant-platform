@@ -30,6 +30,14 @@
     "./auth": {
       "types": "./dist/auth.d.ts",
       "import": "./dist/auth.js"
+    },
+    "./quant-id": {
+      "types": "./dist/quant-id/index.d.ts",
+      "import": "./dist/quant-id/index.js"
+    },
+    "./quant-id/loopback": {
+      "types": "./dist/quant-id/loopback.d.ts",
+      "import": "./dist/quant-id/loopback.js"
     }
   },
   "files": [

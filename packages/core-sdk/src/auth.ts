@@ -9,6 +9,14 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { generateUuidV7 } from './events.js';
 
+/**
+ * Legacy default issuer for the local HMAC signer / Ory Hydra bridge.
+ *
+ * @deprecated For interactive user login use Quant ID (QuantMail OIDC), configured via
+ * `@quant/core-sdk/quant-id` with an explicit issuer (default
+ * `https://id.quantmail.in/oidc`). This Hydra-oriented default is kept unchanged only
+ * for backward compatibility of the HS256 token path.
+ */
 export const DEFAULT_QUANT_ISSUER = 'https://auth.quantrinity.in';
 export const DEFAULT_QUANT_AUDIENCE = 'quant-os';
 const MIN_SECRET_BYTES = 16;

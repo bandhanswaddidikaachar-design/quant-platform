@@ -29,3 +29,11 @@ Unified OS Spine (Core SDK, Identity, QuantPay, QuantRouter, QuantMemory, QuantS
 - **Event Spine Prefix:** `quant.platform.*`
 - **Quanty MCP Endpoint:** `/mcp`
 - **License Policy:** Strictly permissive (`MIT`, `Apache-2.0`, `BSD-2/3`, isolated `MPL-2.0`). Zero AGPL/GPL.
+
+## @quant/core-sdk
+
+Zero-dependency modules for QuantOS, including the **Quant ID** (QuantMail OIDC) client —
+PKCE S256, discovery, token exchange/refresh/revoke, ES256 JWKS verification and a
+Node-only CLI loopback receiver. See
+[`packages/core-sdk/README.md`](packages/core-sdk/README.md) for API usage (web, Worker,
+React Native and CLI) and the `application_type: native` gap.
