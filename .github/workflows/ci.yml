@@ -1,0 +1,106 @@
+name: QuantPlatform CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quant-platform-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firewall-and-guards:
+    name: License, EE-Path, Secret Scan & ADR-031 Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout quant-platform
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Syntax check infra & firewall scripts
+        run: |
+          node --check infra/license-firewall.mjs
+          node --check infra/smoke-active-repos.mjs
+          node --check infra/smoke-all-10-repos.mjs
+          node --check tools/license-firewall/check-licenses.mjs
+
+      - name: Enforce License, Banned-OSS, EE-Path, Secret Diff & ADR-031 Firewall
+        run: |
+          DIFF_BASE="${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || '' }}"
+          ARGS=(--root . --repo-name quant-platform --strict-manifests --secret-scan --adr031 --sbom-out "${{ runner.temp }}/sbom-quant-platform.json")
+          if [ -n "$DIFF_BASE" ] && ! [[ "$DIFF_BASE" =~ ^0+$ ]]; then
+            ARGS+=(--diff-base "$DIFF_BASE" --diff-head "${{ github.sha }}")
+          fi
+          node infra/license-firewall.mjs "${ARGS[@]}"
+
+      - name: Run Firewall Unit Tests
+        run: node --test infra/license-firewall.test.mjs
+
+      - name: Run Active Repos Source & Contract Smoke
+        run: node infra/smoke-active-repos.mjs
+
+      - name: Upload CycloneDX SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-quant-platform
+          path: ${{ runner.temp }}/sbom-quant-platform.json
+          retention-days: 14
+
+  typecheck-test-build:
+    name: Typecheck, Unit Tests, Build & Spine HTTP Smoke
+    needs: [firewall-and-guards]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout quant-platform
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install workspace packages
+        run: |
+          pnpm --dir packages/core-sdk install --frozen-lockfile
+          pnpm --dir services/quant-pay install --frozen-lockfile
+          pnpm --dir services/quant-router install --frozen-lockfile
+          pnpm --dir services/quant-backbone install --frozen-lockfile
+
+      - name: Strict TypeScript Typecheck
+        run: pnpm run typecheck:all
+
+      - name: Run Unit & Integration Tests
+        run: |
+          pnpm run test:sdk
+          pnpm run test:pay
+          pnpm run test:router
+          pnpm run test:backbone
+
+      - name: Build Spine Packages
+        run: |
+          pnpm --dir packages/core-sdk run build
+          pnpm --dir services/quant-pay run build
+          pnpm --dir services/quant-router run build
+          pnpm --dir services/quant-backbone run build
+
+      - name: Run Live Spine HTTP Smoke
+        run: node infra/smoke-active-repos.mjs --require-platform-http
