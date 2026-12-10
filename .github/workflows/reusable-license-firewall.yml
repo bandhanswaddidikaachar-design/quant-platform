@@ -1,0 +1,80 @@
+name: Reusable QuantOS License, EE-Path, Secret & ADR-031 Firewall
+
+on:
+  workflow_call:
+    inputs:
+      repo_name:
+        description: "Calling repository short name (e.g. quant-mail, quant-ai, quant-zing, quantgit, quant-dev, quant-cooks, quant-platform)"
+        required: false
+        type: string
+        default: ""
+      node-version:
+        description: "Node.js major version"
+        required: false
+        type: string
+        default: "24"
+      strict-manifests:
+        description: "Require REPO_MANIFEST.json in caller repo"
+        required: false
+        type: boolean
+        default: false
+      secret-scan:
+        description: "Scan added git diff lines for leaked secrets"
+        required: false
+        type: boolean
+        default: true
+      enforce-adr031:
+        description: "Enforce ADR-031 guard (zero consumer/admin/launcher UI apps in quant-platform)"
+        required: false
+        type: boolean
+        default: false
+      upload-sbom:
+        description: "Upload CycloneDX JSON SBOM artifact"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quant-firewall-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  license-firewall:
+    name: License, EE-Path, Secret & SBOM Firewall
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout calling repository
+        uses: actions/checkout@v4
+        with:
+          path: target-repo
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Enforce License, Banned-OSS, EE-Path, Secret & ADR-031 Firewall
+        uses: quantrinitylab/quant-platform/.github/actions/license-firewall@main
+        with:
+          root: target-repo
+          repo-name: ${{ inputs.repo_name }}
+          strict-manifests: ${{ inputs.strict-manifests }}
+          secret-scan: ${{ inputs.secret-scan }}
+          adr031: ${{ inputs.enforce-adr031 && 'true' || 'auto' }}
+          diff-base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || '' }}
+          diff-head: ${{ github.sha }}
+          sbom-out: ${{ runner.temp }}/sbom-${{ inputs.repo_name || 'repo' }}.json
+
+      - name: Upload CycloneDX SBOM artifact
+        if: inputs.upload-sbom
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ inputs.repo_name || github.event.repository.name }}
+          path: ${{ runner.temp }}/sbom-${{ inputs.repo_name || 'repo' }}.json
+          if-no-files-found: warn
+          retention-days: 14
