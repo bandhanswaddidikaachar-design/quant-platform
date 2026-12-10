@@ -13,6 +13,8 @@
     "test:firewall": "node --test infra/license-firewall.test.mjs",
     "smoke": "node infra/smoke-active-repos.mjs",
     "smoke:active": "node infra/smoke-active-repos.mjs",
+    "verify:ecosystem": "node infra/verify-ecosystem.mjs",
+    "test:ecosystem": "node --test infra/verify-ecosystem.test.mjs",
     "typecheck:sdk": "pnpm --dir packages/core-sdk exec tsc --noEmit",
     "typecheck:pay": "pnpm --dir services/quant-pay exec tsc --noEmit",
     "typecheck:router": "pnpm --dir services/quant-router exec tsc --noEmit",
