@@ -94,6 +94,8 @@ jobs:
           pnpm run test:pay
           pnpm run test:router
           pnpm run test:backbone
+          node --test tests/durable-spine.test.mjs
+          node --test packages/ui-kit/tests/ui-kit.test.mjs
 
       - name: Build Spine Packages
         run: |
@@ -103,4 +105,6 @@ jobs:
           pnpm --dir services/quant-backbone run build
 
       - name: Run Live Spine HTTP Smoke
+        env:
+          ALLOW_EPHEMERAL_DEV_VAULT: "true"
         run: node infra/smoke-active-repos.mjs --require-platform-http

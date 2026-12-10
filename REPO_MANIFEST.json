@@ -2,9 +2,8 @@
   "schemaVersion": "1.0.0",
   "name": "quant-platform",
   "wave": "W0",
-  "role": "Unified OS Spine (Core SDK, Identity, QuantPay, QuantRouter, QuantMemory, QuantSearch, QuantShield, Infra/CI)",
+  "role": "Unified OS Spine (Core SDK, QuantPay, QuantRouter, QuantMemory, QuantSearch, QuantShield, Infra/CI)",
   "domains": [
-    "auth.quantrinity.in",
     "pay.quantrinity.in",
     "router.quantrinity.in",
     "api.quantrinity.in"
@@ -27,16 +26,6 @@
   "natsPrefix": "quant.platform",
   "mcpEndpoint": "/mcp",
   "upstreams": [
-    {
-      "repo": "ory/kratos",
-      "license": "Apache-2.0",
-      "pattern": "sidecar"
-    },
-    {
-      "repo": "ory/hydra",
-      "license": "Apache-2.0",
-      "pattern": "sidecar"
-    },
     {
       "repo": "juspay/hyperswitch",
       "license": "Apache-2.0",

@@ -1,15 +1,14 @@
 # quant-platform
 
-> **Wave:** W0 · **Domains:** auth.quantrinity.in, pay.quantrinity.in, router.quantrinity.in, api.quantrinity.in
+> **Wave:** W0 · **Domains:** pay.quantrinity.in, router.quantrinity.in, api.quantrinity.in
 
-Unified OS Spine (Core SDK, Identity, QuantPay, QuantRouter, QuantMemory, QuantSearch, QuantShield, Infra/CI)
+Unified OS Spine (Core SDK, QuantPay, QuantRouter, QuantMemory, QuantSearch, QuantShield, Infra/CI).
+Single authoritative QuantID OIDC issuer: `https://id.quantmail.in/oidc` (hosted in `quant-mail`, ADR-024; zero UI apps in `quant-platform`, ADR-031).
 
 ## Verified Permissive Open-Source Stack
 
 | Upstream Repository | License | Integration Pattern |
 | :--- | :---: | :---: |
-| `ory/kratos` | `Apache-2.0` | `sidecar` |
-| `ory/hydra` | `Apache-2.0` | `sidecar` |
 | `juspay/hyperswitch` | `Apache-2.0` | `soft-fork` |
 | `tigerbeetle/tigerbeetle` | `Apache-2.0` | `sidecar` |
 | `formancehq/ledger` | `MIT` | `sidecar` |

@@ -118,7 +118,7 @@ describe('Canonical 10-Repo & 18-App Standalone QuantOS Registry', () => {
   });
 
   it('supports domain, wave, repo, and MCP endpoint lookups cleanly', () => {
-    expect(getRepoByDomain('https://auth.quantrinity.in/oauth2')?.id).toBe('quant-platform');
+    expect(getRepoByDomain('https://pay.quantrinity.in/v1/wallets')?.id).toBe('quant-platform');
     expect(getRepoByDomain('QUANTMAIL.IN')?.id).toBe('quant-mail');
     expect(getAppByDomain('contacts.quantrinity.in')?.id).toBe('quant-contacts');
     expect(getAppByDomain('tube.quantrinity.in')?.id).toBe('quantube');
@@ -577,12 +577,10 @@ describe('Signed QuantPrincipal Auth (HS256 + Hydra JWKS Bridge)', () => {
       expect(nbfRes.error.code).toBe('TOKEN_NOT_YET_VALID');
     }
 
-    // 9. Ory Hydra JWKS bridge endpoints
-    const hydra = createOryHydraJwksBridgeConfig('https://auth.quantrinity.in/');
-    expect(hydra.jwksUri).toBe('https://auth.quantrinity.in/.well-known/jwks.json');
-    expect(hydra.discoveryUrl).toBe(
-      'https://auth.quantrinity.in/.well-known/openid-configuration',
+    // 9. Single QuantID issuer (id.quantmail.in/oidc) and disabled Ory Hydra bridge (ADR-024)
+    expect(DEFAULT_QUANT_ISSUER).toBe('https://id.quantmail.in/oidc');
+    expect(() => createOryHydraJwksBridgeConfig('https://auth.quantrinity.in/')).toThrow(
+      QuantAuthError,
     );
-    expect(hydra.supportedAlgorithms).toContain('RS256');
   });
 });

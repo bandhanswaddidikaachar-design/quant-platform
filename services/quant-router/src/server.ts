@@ -19,7 +19,6 @@ import {
   type QuantRouterEngineOptions,
 } from './pool-router.js';
 import type { CredentialAuthType } from './vault.js';
-import { renderQuantRouterHtml } from './quant-router-ui.js';
 
 export interface McpToolDescriptor {
   readonly name: string;
@@ -200,11 +199,22 @@ export function createQuantRouterServer(
       const parsedUrl = new URL(req.url ?? '/', 'http://localhost');
       const pathname = parsedUrl.pathname;
 
-      // GET / — Standalone QuantRouter BYO AI Proxy Obsidian Console UI
+      // GET / — Headless QuantRouter Spine Service Metadata (ADR-031: zero UI apps in quant-platform)
       if ((method === 'GET' || method === 'HEAD') && (pathname === '/' || pathname === '')) {
-        const html = renderQuantRouterHtml();
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-powered-by': 'QuantRouter/3.0' });
-        if (method === 'HEAD') res.end(); else { res.write(html); res.end(); }
+        const body = JSON.stringify({
+          service: 'quant-router',
+          version: '3.0.0',
+          status: 'ok',
+          health: '/health',
+          mcp: '/mcp',
+        });
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-length': Buffer.byteLength(body),
+          'cache-control': 'no-store',
+        });
+        if (method === 'HEAD') res.end();
+        else res.end(body);
         return;
       }
 
@@ -364,10 +374,15 @@ export function createQuantRouterServer(
     close() {
       return new Promise((resolve, reject) => {
         if (!server.listening) {
+          engine.close();
           resolve();
           return;
         }
-        server.close((err) => (err ? reject(err) : resolve()));
+        server.close((err) => {
+          engine.close();
+          if (err) reject(err);
+          else resolve();
+        });
       });
     },
   };

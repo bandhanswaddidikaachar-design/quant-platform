@@ -3,7 +3,6 @@ import type { AddressInfo } from 'node:net';
 import { QuantMemoryEngine, type InterestSignalInput, type SemanticChunkInput } from './quant-memory.js';
 import { QuantSearchEngine, type SearchDocument } from './quant-search.js';
 import { QuantShieldEngine, type MediaSafetyCheckInput, type WafInspectInput } from './quant-shield.js';
-import { renderQuantBackboneHtml } from './quant-backbone-ui.js';
 
 export const QUANT_BACKBONE_MCP_TOOLS = Object.freeze([
   {
@@ -62,11 +61,22 @@ export function createQuantBackboneServer(): QuantBackboneServer {
     const pathname = url.pathname;
 
     try {
-      // GET / — Standalone QuantBackbone Obsidian Console UI
+      // GET / — Headless QuantBackbone Spine Service Metadata (ADR-031: zero UI apps in quant-platform)
       if ((method === 'GET' || method === 'HEAD') && (pathname === '/' || pathname === '')) {
-        const html = renderQuantBackboneHtml();
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-powered-by': 'QuantBackbone/3.0' });
-        if (method === 'HEAD') res.end(); else { res.write(html); res.end(); }
+        const body = JSON.stringify({
+          service: 'quant-backbone',
+          version: '3.0.0',
+          status: 'ok',
+          health: '/health',
+          mcp: '/mcp',
+        });
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-length': Buffer.byteLength(body),
+          'cache-control': 'no-store',
+        });
+        if (method === 'HEAD') res.end();
+        else res.end(body);
         return;
       }
 

@@ -79,11 +79,18 @@ export interface QuantPlatformServiceSpec {
   readonly repoId: 'quant-platform';
   readonly wave: 'W0';
   readonly domain: string;
+  readonly issuer?: string;
+  readonly deprecated?: boolean;
   readonly port: number;
   readonly database: string | null;
   readonly natsPrefix: string;
   readonly summary: string;
 }
+
+/**
+ * Single authoritative QuantID (QuantMail OIDC) issuer (ADR-024).
+ */
+export const QUANT_ID_ISSUER = 'https://id.quantmail.in/oidc';
 
 export interface PortAllocation {
   readonly port: number;
@@ -103,9 +110,8 @@ export const QUANT_REPOS: Readonly<Record<QuantRepoId, QuantRepoSpec>> = {
   'quant-platform': {
     id: 'quant-platform',
     wave: 'W0',
-    role: 'Unified OS Spine (Core SDK, Identity, QuantPay, QuantRouter, QuantMemory, QuantSearch, QuantShield, Infra/CI)',
+    role: 'Unified OS Spine (Core SDK, QuantPay, QuantRouter, QuantMemory, QuantSearch, QuantShield, Infra/CI)',
     domains: [
-      'auth.quantrinity.in',
       'pay.quantrinity.in',
       'router.quantrinity.in',
       'api.quantrinity.in',
@@ -545,14 +551,17 @@ export const QUANT_PLATFORM_SERVICES: Readonly<
 > = {
   'quant-identity': {
     id: 'quant-identity',
-    displayName: 'QuantIdentity',
+    displayName: 'QuantID (Legacy Platform Slot Removed -> id.quantmail.in/oidc)',
     repoId: 'quant-platform',
     wave: 'W0',
-    domain: 'auth.quantrinity.in',
+    domain: 'id.quantmail.in',
+    issuer: QUANT_ID_ISSUER,
+    deprecated: true,
     port: 4001,
     database: 'quant_identity',
     natsPrefix: 'quant.identity',
-    summary: 'Ory Kratos + Hydra OIDC/JWKS identity root (UUIDv7 + @quantmail.in + ATProto DID)',
+    summary:
+      'DEPRECATED (ADR-024): Ory Kratos + Hydra removed. Single authoritative QuantID OIDC issuer lives at https://id.quantmail.in/oidc (quant-mail).',
   },
   'quant-memory': {
     id: 'quant-memory',

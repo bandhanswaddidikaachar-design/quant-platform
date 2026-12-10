@@ -16,12 +16,17 @@
 //      sources (overage first, then PURCHASED -> MONTHLY -> DAILY).
 //   6. RESERVATION EXPIRY: Expired reservations are automatically released back
 //      to the user's wallet and cannot be settled.
+//   7. DURABLE SQLITE WAL BACKING: Reservations & overage policies persist
+//      across process restarts via Node 24 `node:sqlite` WAL storage.
 
 import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
 import { createPayError } from './errors.js';
 import {
   CONSUMPTION_ORDER,
   QuantLedger,
+  openQuantPayDatabase,
+  runInSqliteTransaction,
   type CreditBucket,
   type TransactionLeg,
 } from './ledger.js';
@@ -133,6 +138,36 @@ export interface UsageGateOptions {
   readonly generateId?: () => string;
   readonly now?: () => Date;
   readonly onSettled?: (event: UsageSettlementHookEvent) => void;
+  /**
+   * Optional dedicated SQLite WAL path. When omitted, UsageGate shares the
+   * QuantLedger's durable SQLite database so ledger + reservations commit atomically.
+   */
+  readonly sqlitePath?: string;
+  readonly db?: DatabaseSync;
+}
+
+interface SqliteOverageRow {
+  owner_id: string;
+  enabled: number;
+  monthly_limit_credits: number;
+}
+
+interface SqliteReservationRow {
+  id: string;
+  owner_id: string;
+  action_key: string;
+  kind: string;
+  estimated_cost: number;
+  actual_cost: number | null;
+  refunded_credits: number | null;
+  status: ReservationStatus;
+  funding_slices_json: string;
+  created_at: string;
+  expires_at: string;
+  settled_at: string | null;
+  released_at: string | null;
+  release_reason: string | null;
+  metadata_json: string | null;
 }
 
 export const DEFAULT_PRICING_TABLE: Readonly<Record<string, number>> = Object.freeze({
@@ -164,6 +199,34 @@ function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
+function rowToReservation(row: SqliteReservationRow): UsageReservation {
+  const slices = (JSON.parse(row.funding_slices_json) as FundingSlice[]).map((s) =>
+    Object.freeze({ source: s.source, amount: s.amount }),
+  );
+  const metadata =
+    row.metadata_json !== null
+      ? Object.freeze(JSON.parse(row.metadata_json) as Record<string, unknown>)
+      : undefined;
+
+  return Object.freeze({
+    id: row.id,
+    ownerId: row.owner_id,
+    actionKey: row.action_key,
+    kind: row.kind,
+    estimatedCost: row.estimated_cost,
+    ...(row.actual_cost !== null ? { actualCost: row.actual_cost } : {}),
+    ...(row.refunded_credits !== null ? { refundedCredits: row.refunded_credits } : {}),
+    status: row.status,
+    fundingSlices: Object.freeze(slices),
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    ...(row.settled_at !== null ? { settledAt: row.settled_at } : {}),
+    ...(row.released_at !== null ? { releasedAt: row.released_at } : {}),
+    ...(row.release_reason !== null ? { releaseReason: row.release_reason } : {}),
+    ...(metadata !== undefined ? { metadata } : {}),
+  });
+}
+
 export class UsageGate {
   private readonly ledger: QuantLedger;
   private readonly defaultDailyAllowance: number;
@@ -173,6 +236,9 @@ export class UsageGate {
   private readonly generateId: () => string;
   private readonly now: () => Date;
   private readonly onSettled?: (event: UsageSettlementHookEvent) => void;
+  private readonly db: DatabaseSync;
+  private readonly ownsDb: boolean;
+  private closed = false;
 
   private readonly overagePolicies = new Map<string, OveragePolicy>();
   private readonly reservationsById = new Map<string, UsageReservation>();
@@ -187,6 +253,93 @@ export class UsageGate {
     this.generateId = options.generateId ?? (() => randomUUID());
     this.now = options.now ?? (() => new Date());
     this.onSettled = options.onSettled;
+
+    if (options.db) {
+      this.db = options.db;
+      this.ownsDb = false;
+    } else if (options.sqlitePath !== undefined) {
+      this.db = openQuantPayDatabase(options.sqlitePath);
+      this.ownsDb = true;
+    } else {
+      this.db = ledger.getDatabase();
+      this.ownsDb = false;
+    }
+
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS quant_usage_overage_policies (
+        owner_id TEXT PRIMARY KEY,
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        monthly_limit_credits INTEGER NOT NULL CHECK (monthly_limit_credits >= 0),
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS quant_usage_reservations (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        action_key TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        estimated_cost INTEGER NOT NULL CHECK (estimated_cost >= 0),
+        actual_cost INTEGER,
+        refunded_credits INTEGER,
+        status TEXT NOT NULL CHECK (status IN ('OPEN', 'SETTLED', 'RELEASED', 'EXPIRED')),
+        funding_slices_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        settled_at TEXT,
+        released_at TEXT,
+        release_reason TEXT,
+        metadata_json TEXT,
+        UNIQUE (owner_id, action_key)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_usage_reservations_owner_status
+        ON quant_usage_reservations(owner_id, status);
+    `);
+
+    this.hydrateFromDatabase();
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.ownsDb) {
+      this.db.close();
+    }
+  }
+
+  private hydrateFromDatabase(): void {
+    const policyRows = this.db
+      .prepare('SELECT owner_id, enabled, monthly_limit_credits FROM quant_usage_overage_policies')
+      .all() as unknown as SqliteOverageRow[];
+
+    for (const row of policyRows) {
+      this.overagePolicies.set(
+        row.owner_id,
+        Object.freeze({
+          enabled: row.enabled === 1,
+          monthlyLimitCredits: row.monthly_limit_credits,
+        }),
+      );
+    }
+
+    const resRows = this.db
+      .prepare(
+        `SELECT id, owner_id, action_key, kind, estimated_cost, actual_cost, refunded_credits,
+                status, funding_slices_json, created_at, expires_at, settled_at,
+                released_at, release_reason, metadata_json
+           FROM quant_usage_reservations
+          ORDER BY created_at ASC, id ASC`,
+      )
+      .all() as unknown as SqliteReservationRow[];
+
+    for (const row of resRows) {
+      const reservation = rowToReservation(row);
+      this.reservationsById.set(reservation.id, reservation);
+      this.reservationIdByOwnerAction.set(
+        this.ownerActionKey(reservation.ownerId, reservation.actionKey),
+        reservation.id,
+      );
+    }
   }
 
   private ownerActionKey(ownerId: string, actionKey: string): string {
@@ -203,7 +356,10 @@ export class UsageGate {
   /**
    * Explicitly configure an owner's opt-in overage policy.
    */
-  setOveragePolicy(ownerId: string, policy: { enabled: boolean; monthlyLimitCredits?: number }): OveragePolicy {
+  setOveragePolicy(
+    ownerId: string,
+    policy: { enabled: boolean; monthlyLimitCredits?: number },
+  ): OveragePolicy {
     if (!isNonEmptyString(ownerId)) {
       throw createPayError('ownerId is required', 400, 'INVALID_ACCOUNT');
     }
@@ -216,6 +372,19 @@ export class UsageGate {
         'INVALID_OVERAGE_LIMIT',
       );
     }
+
+    const nowIso = this.now().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO quant_usage_overage_policies (owner_id, enabled, monthly_limit_credits, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(owner_id) DO UPDATE SET
+           enabled = excluded.enabled,
+           monthly_limit_credits = excluded.monthly_limit_credits,
+           updated_at = excluded.updated_at`,
+      )
+      .run(ownerId, enabled ? 1 : 0, limit, nowIso);
+
     const frozen: OveragePolicy = Object.freeze({ enabled, monthlyLimitCredits: limit });
     this.overagePolicies.set(ownerId, frozen);
     return frozen;
@@ -331,7 +500,7 @@ export class UsageGate {
   /**
    * Step 1 of fail-closed metering: reserve credits into `RESERVATION_HOLD`.
    *
-   * - Idempotent by `(ownerId, actionKey)`.
+   * - Idempotent by `(ownerId, actionKey)` (persisted across restarts).
    * - Automatically sweeps expired reservations for `ownerId` first.
    * - Consumes buckets in fixed order: `DAILY -> MONTHLY -> PURCHASED`.
    * - Fails closed (`402 OUT_OF_CREDITS`) when wallet balance is insufficient
@@ -442,21 +611,14 @@ export class UsageGate {
         signedAmount: estimatedCost,
         reason: `Hold for ${input.kind} (${input.actionKey})`,
       });
-
-      this.ledger.postTransaction({
-        idempotencyKey: `reserve:${input.ownerId}:${input.actionKey}`,
-        kind: 'usage_reserve',
-        legs,
-        metadata: {
-          actionKey: input.actionKey,
-          actionKind: input.kind,
-          ...(input.metadata ?? {}),
-        },
-      });
     }
 
     const nowDate = this.now();
     const reservationId = this.generateId();
+    const createdAt = nowDate.toISOString();
+    const expiresAt = new Date(nowDate.getTime() + ttlMs).toISOString();
+    const frozenMetadata = input.metadata ? Object.freeze({ ...input.metadata }) : undefined;
+
     const reservation: UsageReservation = Object.freeze({
       id: reservationId,
       ownerId: input.ownerId,
@@ -465,9 +627,44 @@ export class UsageGate {
       estimatedCost,
       status: 'OPEN',
       fundingSlices: Object.freeze(fundingSlices),
-      createdAt: nowDate.toISOString(),
-      expiresAt: new Date(nowDate.getTime() + ttlMs).toISOString(),
-      metadata: input.metadata ? Object.freeze({ ...input.metadata }) : undefined,
+      createdAt,
+      expiresAt,
+      ...(frozenMetadata !== undefined ? { metadata: frozenMetadata } : {}),
+    });
+
+    runInSqliteTransaction(this.db, () => {
+      if (estimatedCost > 0) {
+        this.ledger.postTransaction({
+          idempotencyKey: `reserve:${input.ownerId}:${input.actionKey}`,
+          kind: 'usage_reserve',
+          legs,
+          metadata: {
+            actionKey: input.actionKey,
+            actionKind: input.kind,
+            ...(input.metadata ?? {}),
+          },
+        });
+      }
+
+      this.db
+        .prepare(
+          `INSERT INTO quant_usage_reservations (
+            id, owner_id, action_key, kind, estimated_cost, actual_cost, refunded_credits,
+            status, funding_slices_json, created_at, expires_at, settled_at,
+            released_at, release_reason, metadata_json
+          ) VALUES (?, ?, ?, ?, ?, NULL, NULL, 'OPEN', ?, ?, ?, NULL, NULL, NULL, ?)`,
+        )
+        .run(
+          reservation.id,
+          reservation.ownerId,
+          reservation.actionKey,
+          reservation.kind,
+          reservation.estimatedCost,
+          JSON.stringify(reservation.fundingSlices),
+          reservation.createdAt,
+          reservation.expiresAt,
+          frozenMetadata ? JSON.stringify(frozenMetadata) : null,
+        );
     });
 
     this.reservationsById.set(reservationId, reservation);
@@ -551,10 +748,9 @@ export class UsageGate {
     }
 
     let refundedCredits = 0;
+    const legs: TransactionLeg[] = [];
 
     if (current.estimatedCost > 0 || actualCost > 0) {
-      const legs: TransactionLeg[] = [];
-
       if (actualCost <= current.estimatedCost) {
         // Consume actualCost from hold -> treasury, refund remainder -> source slices.
         if (current.estimatedCost > 0) {
@@ -654,7 +850,11 @@ export class UsageGate {
           reason: `Settled usage charge for ${current.kind} (${current.actionKey})`,
         });
       }
+    }
 
+    const settledAt = this.now().toISOString();
+
+    runInSqliteTransaction(this.db, () => {
       if (legs.length >= 2) {
         this.ledger.postTransaction({
           idempotencyKey: `settle:${current.ownerId}:${current.actionKey}`,
@@ -669,9 +869,19 @@ export class UsageGate {
           },
         });
       }
-    }
 
-    const settledAt = this.now().toISOString();
+      this.db
+        .prepare(
+          `UPDATE quant_usage_reservations
+              SET status = 'SETTLED',
+                  actual_cost = ?,
+                  refunded_credits = ?,
+                  settled_at = ?
+            WHERE id = ?`,
+        )
+        .run(actualCost, refundedCredits, settledAt, current.id);
+    });
+
     const updated: UsageReservation = Object.freeze({
       ...current,
       status: 'SETTLED',
@@ -765,38 +975,53 @@ export class UsageGate {
     targetStatus: 'RELEASED' | 'EXPIRED',
     reason: string,
   ): UsageReservation {
-    if (current.estimatedCost > 0) {
-      const legs: TransactionLeg[] = [
-        {
-          account: { type: 'RESERVATION_HOLD', ownerId: current.ownerId, bucket: 'PURCHASED' },
-          signedAmount: -current.estimatedCost,
-          reason: `Release hold (${reason}) for ${current.actionKey}`,
-        },
-        ...this.buildRefundLegs(
-          current.ownerId,
-          current.fundingSlices,
-          current.estimatedCost,
-          `Refund released hold (${reason}) for ${current.actionKey}`,
-        ),
-      ];
+    const releasedAt = this.now().toISOString();
 
-      this.ledger.postTransaction({
-        idempotencyKey: `release:${current.ownerId}:${current.actionKey}`,
-        kind: targetStatus === 'EXPIRED' ? 'usage_expire' : 'usage_release',
-        legs,
-        metadata: {
-          reservationId: current.id,
-          actionKey: current.actionKey,
-          reason,
-        },
-      });
-    }
+    runInSqliteTransaction(this.db, () => {
+      if (current.estimatedCost > 0) {
+        const legs: TransactionLeg[] = [
+          {
+            account: { type: 'RESERVATION_HOLD', ownerId: current.ownerId, bucket: 'PURCHASED' },
+            signedAmount: -current.estimatedCost,
+            reason: `Release hold (${reason}) for ${current.actionKey}`,
+          },
+          ...this.buildRefundLegs(
+            current.ownerId,
+            current.fundingSlices,
+            current.estimatedCost,
+            `Refund released hold (${reason}) for ${current.actionKey}`,
+          ),
+        ];
+
+        this.ledger.postTransaction({
+          idempotencyKey: `release:${current.ownerId}:${current.actionKey}`,
+          kind: targetStatus === 'EXPIRED' ? 'usage_expire' : 'usage_release',
+          legs,
+          metadata: {
+            reservationId: current.id,
+            actionKey: current.actionKey,
+            reason,
+          },
+        });
+      }
+
+      this.db
+        .prepare(
+          `UPDATE quant_usage_reservations
+              SET status = ?,
+                  refunded_credits = ?,
+                  released_at = ?,
+                  release_reason = ?
+            WHERE id = ?`,
+        )
+        .run(targetStatus, current.estimatedCost, releasedAt, reason, current.id);
+    });
 
     const updated: UsageReservation = Object.freeze({
       ...current,
       status: targetStatus,
       refundedCredits: current.estimatedCost,
-      releasedAt: this.now().toISOString(),
+      releasedAt,
       releaseReason: reason,
     });
     this.reservationsById.set(current.id, updated);

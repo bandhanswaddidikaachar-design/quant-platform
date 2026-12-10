@@ -4,7 +4,8 @@
 //
 // INVARIANTS (Battle-Tested Fail-Closed Financial Guarantees):
 //   1. APPEND-ONLY & IMMUTABLE: Entries are frozen at write time and appended
-//      to an immutable log. There are NO update or delete operations.
+//      to an immutable log backed by Node 24 `node:sqlite` WAL storage.
+//      There are NO update or delete operations.
 //   2. DERIVED BALANCES ONLY: Every balance query computes SUM(signedAmount)
 //      directly from immutable ledger entries — NEVER from mutable counters.
 //   3. DOUBLE-ENTRY ZERO-SUM: Every atomic transaction's postings sum to
@@ -14,10 +15,14 @@
 //      them) are strictly >= 0 at all times. Only EXTERNAL_RAIL (the contra
 //      issuance/settlement rail) may go negative.
 //   5. STRICT IDEMPOTENCY: Every transaction is keyed by a non-empty
-//      idempotencyKey. Replaying the same idempotencyKey returns the original
-//      transaction with `replayed: true` and appends ZERO entries.
+//      idempotencyKey (persisted across restarts). Replaying the same
+//      idempotencyKey returns the original transaction with `replayed: true`
+//      and appends ZERO entries.
 
 import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createPayError } from './errors.js';
 
 export type LedgerAccountType =
@@ -139,6 +144,39 @@ export interface LedgerInvariantsReport {
 export interface QuantLedgerOptions {
   readonly generateId?: () => string;
   readonly now?: () => Date;
+  /**
+   * Path to durable SQLite WAL database file (or ':memory:').
+   * Defaults to process.env.QUANT_PAY_SQLITE_PATH or ':memory:'.
+   */
+  readonly sqlitePath?: string;
+  /** Optional shared Node 24 DatabaseSync instance. */
+  readonly db?: DatabaseSync;
+}
+
+interface SqliteTxRow {
+  id: string;
+  idempotency_key: string;
+  kind: string;
+  metadata_json: string | null;
+  created_at: string;
+}
+
+interface SqliteEntryRow {
+  sequence: number;
+  id: string;
+  transaction_id: string;
+  idempotency_key: string;
+  account_id: string;
+  account_type: LedgerAccountType;
+  owner_id: string;
+  bucket: CreditBucket;
+  direction: 'CREDIT' | 'DEBIT';
+  amount: number;
+  signed_amount: number;
+  kind: string;
+  reason: string | null;
+  metadata_json: string | null;
+  created_at: string;
 }
 
 export function formatAccountId(accountType: LedgerAccountType, ownerId: string): string {
@@ -169,16 +207,205 @@ function allowsNegativeBalance(accountType: LedgerAccountType): boolean {
   return accountType === 'EXTERNAL_RAIL';
 }
 
+export function openQuantPayDatabase(sqlitePath: string): DatabaseSync {
+  const isMemory = sqlitePath === ':memory:' || sqlitePath.startsWith('file::memory:');
+  if (!isMemory) {
+    mkdirSync(path.dirname(path.resolve(sqlitePath)), { recursive: true });
+  }
+  const db = new DatabaseSync(sqlitePath, { timeout: 5000 });
+  if (!isMemory) {
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;');
+  }
+  db.exec('PRAGMA foreign_keys = ON;');
+  return db;
+}
+
+let savepointSeq = 0;
+
+export function runInSqliteTransaction<T>(db: DatabaseSync, fn: () => T): T {
+  if (!db.isTransaction) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback error
+      }
+      throw err;
+    }
+  }
+
+  const sp = `quant_sp_${++savepointSeq}`;
+  db.exec(`SAVEPOINT ${sp}`);
+  try {
+    const result = fn();
+    db.exec(`RELEASE SAVEPOINT ${sp}`);
+    return result;
+  } catch (err) {
+    try {
+      db.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
+      db.exec(`RELEASE SAVEPOINT ${sp}`);
+    } catch {
+      // ignore rollback error
+    }
+    throw err;
+  }
+}
+
+function parseFrozenMetadata(
+  raw: string | null,
+): Readonly<Record<string, unknown>> | undefined {
+  if (raw === null) return undefined;
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  return Object.freeze(parsed);
+}
+
 export class QuantLedger {
   private readonly entries: LedgerEntry[] = [];
   private readonly transactionsByIdempotencyKey = new Map<string, LedgerTransaction>();
   private readonly generateId: () => string;
   private readonly now: () => Date;
+  private readonly db: DatabaseSync;
+  private readonly ownsDb: boolean;
+  private closed = false;
   private nextSequence = 1;
 
   constructor(options: QuantLedgerOptions = {}) {
     this.generateId = options.generateId ?? (() => randomUUID());
     this.now = options.now ?? (() => new Date());
+
+    if (options.db) {
+      this.db = options.db;
+      this.ownsDb = false;
+    } else {
+      const dbPath = options.sqlitePath ?? process.env.QUANT_PAY_SQLITE_PATH ?? ':memory:';
+      this.db = openQuantPayDatabase(dbPath);
+      this.ownsDb = true;
+    }
+
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS quant_ledger_transactions (
+        id TEXT PRIMARY KEY,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL,
+        metadata_json TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS quant_ledger_entries (
+        sequence INTEGER PRIMARY KEY,
+        id TEXT NOT NULL UNIQUE,
+        transaction_id TEXT NOT NULL REFERENCES quant_ledger_transactions(id),
+        idempotency_key TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        account_type TEXT NOT NULL CHECK (account_type IN (
+          'USER_WALLET', 'RESERVATION_HOLD', 'CREATOR_EARNINGS', 'PLATFORM_TREASURY', 'EXTERNAL_RAIL'
+        )),
+        owner_id TEXT NOT NULL,
+        bucket TEXT NOT NULL CHECK (bucket IN ('DAILY', 'MONTHLY', 'PURCHASED')),
+        direction TEXT NOT NULL CHECK (direction IN ('CREDIT', 'DEBIT')),
+        amount INTEGER NOT NULL CHECK (amount > 0),
+        signed_amount INTEGER NOT NULL CHECK (signed_amount <> 0),
+        kind TEXT NOT NULL,
+        reason TEXT,
+        metadata_json TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_quant_ledger_entries_account
+        ON quant_ledger_entries(account_type, owner_id, bucket);
+      CREATE INDEX IF NOT EXISTS idx_quant_ledger_entries_tx
+        ON quant_ledger_entries(transaction_id);
+      CREATE INDEX IF NOT EXISTS idx_quant_ledger_entries_idem
+        ON quant_ledger_entries(idempotency_key);
+    `);
+
+    this.hydrateFromDatabase();
+  }
+
+  getDatabase(): DatabaseSync {
+    return this.db;
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.ownsDb) {
+      this.db.close();
+    }
+  }
+
+  private hydrateFromDatabase(): void {
+    const txRows = this.db
+      .prepare(
+        'SELECT id, idempotency_key, kind, metadata_json, created_at FROM quant_ledger_transactions ORDER BY rowid ASC',
+      )
+      .all() as unknown as SqliteTxRow[];
+
+    const entryRows = this.db
+      .prepare(
+        `SELECT sequence, id, transaction_id, idempotency_key, account_id, account_type,
+                owner_id, bucket, direction, amount, signed_amount, kind, reason,
+                metadata_json, created_at
+           FROM quant_ledger_entries
+          ORDER BY sequence ASC`,
+      )
+      .all() as unknown as SqliteEntryRow[];
+
+    const entriesByTxId = new Map<string, LedgerEntry[]>();
+    let maxSeq = 0;
+
+    for (const row of entryRows) {
+      const entry: LedgerEntry = Object.freeze({
+        id: row.id,
+        sequence: row.sequence,
+        transactionId: row.transaction_id,
+        idempotencyKey: row.idempotency_key,
+        accountId: row.account_id,
+        accountType: row.account_type,
+        ownerId: row.owner_id,
+        bucket: row.bucket,
+        direction: row.direction,
+        amount: row.amount,
+        signedAmount: row.signed_amount,
+        kind: row.kind,
+        ...(row.reason !== null ? { reason: row.reason } : {}),
+        ...(row.metadata_json !== null ? { metadata: parseFrozenMetadata(row.metadata_json) } : {}),
+        createdAt: row.created_at,
+      });
+
+      this.entries.push(entry);
+      if (row.sequence > maxSeq) maxSeq = row.sequence;
+
+      const list = entriesByTxId.get(row.transaction_id);
+      if (list) {
+        list.push(entry);
+      } else {
+        entriesByTxId.set(row.transaction_id, [entry]);
+      }
+    }
+
+    for (const txRow of txRows) {
+      const txEntries = entriesByTxId.get(txRow.id) ?? [];
+      const tx: LedgerTransaction = Object.freeze({
+        id: txRow.id,
+        idempotencyKey: txRow.idempotency_key,
+        kind: txRow.kind,
+        entries: Object.freeze(txEntries),
+        createdAt: txRow.created_at,
+        ...(txRow.metadata_json !== null
+          ? { metadata: parseFrozenMetadata(txRow.metadata_json) }
+          : {}),
+        replayed: false,
+      });
+      this.transactionsByIdempotencyKey.set(txRow.idempotency_key, tx);
+    }
+
+    this.nextSequence = maxSeq + 1;
   }
 
   /**
@@ -351,7 +578,7 @@ export class QuantLedger {
    *
    * All invariants (idempotency, positive integer legs, zero-sum conservation,
    * and non-negative post-commit balances for every non-contra account/bucket)
-   * are verified BEFORE any entry is appended to the immutable log.
+   * are verified BEFORE any entry is committed to SQLite and the immutable log.
    */
   postTransaction(input: PostTransactionInput): LedgerTransaction {
     if (!isNonEmptyString(input?.idempotencyKey)) {
@@ -460,17 +687,19 @@ export class QuantLedger {
       }
     }
 
-    // 3. Commit atomically: freeze every entry and append to the immutable log.
+    // 3. Stage frozen entries and persist atomically to SQLite WAL before updating in-memory log.
     const transactionId = this.generateId();
     const createdAt = this.now().toISOString();
     const frozenMetadata = input.metadata ? Object.freeze({ ...input.metadata }) : undefined;
+    const metadataJson = frozenMetadata ? JSON.stringify(frozenMetadata) : null;
 
+    let seq = this.nextSequence;
     const committedEntries: LedgerEntry[] = [];
     for (const leg of input.legs) {
       const bucket: CreditBucket = leg.account.bucket ?? 'PURCHASED';
       const entry: LedgerEntry = Object.freeze({
         id: this.generateId(),
-        sequence: this.nextSequence++,
+        sequence: seq++,
         transactionId,
         idempotencyKey: input.idempotencyKey,
         accountId: formatAccountId(leg.account.type, leg.account.ownerId),
@@ -481,13 +710,54 @@ export class QuantLedger {
         amount: Math.abs(leg.signedAmount),
         signedAmount: leg.signedAmount,
         kind: input.kind,
-        reason: leg.reason,
-        metadata: frozenMetadata,
+        ...(leg.reason !== undefined ? { reason: leg.reason } : {}),
+        ...(frozenMetadata !== undefined ? { metadata: frozenMetadata } : {}),
         createdAt,
       });
-      this.entries.push(entry);
       committedEntries.push(entry);
     }
+
+    runInSqliteTransaction(this.db, () => {
+      this.db
+        .prepare(
+          `INSERT INTO quant_ledger_transactions (id, idempotency_key, kind, metadata_json, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(transactionId, input.idempotencyKey, input.kind, metadataJson, createdAt);
+
+      const insertEntry = this.db.prepare(
+        `INSERT INTO quant_ledger_entries (
+          sequence, id, transaction_id, idempotency_key, account_id, account_type,
+          owner_id, bucket, direction, amount, signed_amount, kind, reason,
+          metadata_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+
+      for (const entry of committedEntries) {
+        insertEntry.run(
+          entry.sequence,
+          entry.id,
+          entry.transactionId,
+          entry.idempotencyKey,
+          entry.accountId,
+          entry.accountType,
+          entry.ownerId,
+          entry.bucket,
+          entry.direction,
+          entry.amount,
+          entry.signedAmount,
+          entry.kind,
+          entry.reason ?? null,
+          metadataJson,
+          entry.createdAt,
+        );
+      }
+    });
+
+    for (const entry of committedEntries) {
+      this.entries.push(entry);
+    }
+    this.nextSequence = seq;
 
     const tx: LedgerTransaction = Object.freeze({
       id: transactionId,
@@ -495,7 +765,7 @@ export class QuantLedger {
       kind: input.kind,
       entries: Object.freeze(committedEntries),
       createdAt,
-      metadata: frozenMetadata,
+      ...(frozenMetadata !== undefined ? { metadata: frozenMetadata } : {}),
       replayed: false,
     });
 
