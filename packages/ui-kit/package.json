@@ -1,0 +1,38 @@
+{
+  "name": "@quant/ui-kit",
+  "version": "3.0.0",
+  "description": "QuantUI Shared Ergonomics & Design System Headless SDK — Layer-A invariant tokens, 20-product Accent Signatures, QuantIDSwitcher, CommandPalette, QuantiAIDrawer, and fail-closed ConsentSheet",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./tokens": {
+      "types": "./src/tokens.ts",
+      "import": "./src/tokens.ts",
+      "default": "./src/tokens.ts"
+    },
+    "./ergonomics": {
+      "types": "./src/ergonomics.ts",
+      "import": "./src/ergonomics.ts",
+      "default": "./src/ergonomics.ts"
+    }
+  },
+  "files": [
+    "src",
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test tests/ui-kit.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json"
+  }
+}

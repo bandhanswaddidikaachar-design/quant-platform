@@ -1,20 +1,78 @@
-name: QuantOS Permissive License Firewall
+name: QuantOS Permissive License, EE-Path, Secret & ADR-031 Firewall
 description: >
-  Runs tools/license-firewall/check-licenses.mjs from this repository against a
-  checked-out target. Packaged as an action so private callers can fetch it via
-  the repository's Actions access setting instead of a cross-repo checkout
-  (the caller's GITHUB_TOKEN cannot read this private repo).
+  Runs infra/license-firewall.mjs from quant-platform against a checked-out
+  target repository. Packaged as a composite action so private caller repos
+  can run it via repository Actions access without a cross-repo git clone.
 inputs:
   root:
     description: "Path of the checked-out repository to scan"
     required: true
+  repo-name:
+    description: "Optional canonical repository name override"
+    required: false
+    default: ""
+  strict-manifests:
+    description: "Fail if REPO_MANIFEST.json is absent"
+    required: false
+    default: "false"
+  secret-scan:
+    description: "Run secret scan on added git diff lines"
+    required: false
+    default: "true"
+  adr031:
+    description: "Enforce ADR-031 guard (forbids consumer/admin/launcher UI apps inside quant-platform)"
+    required: false
+    default: "auto"
+  diff-base:
+    description: "Optional git base ref/SHA for diff secret scan"
+    required: false
+    default: ""
+  diff-head:
+    description: "Optional git head ref/SHA for diff secret scan"
+    required: false
+    default: "HEAD"
+  sbom-out:
+    description: "Optional output path for CycloneDX JSON SBOM"
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
-    - name: Enforce QuantOS Permissive License Firewall (Fail-Closed)
+    - name: Enforce QuantOS License, EE-Path, Secret & ADR-031 Firewall (Fail-Closed)
       shell: bash
       env:
         FIREWALL_ROOT: ${{ inputs.root }}
+        FIREWALL_REPO_NAME: ${{ inputs.repo-name }}
+        FIREWALL_STRICT_MANIFESTS: ${{ inputs.strict-manifests }}
+        FIREWALL_SECRET_SCAN: ${{ inputs.secret-scan }}
+        FIREWALL_ADR031: ${{ inputs.adr031 }}
+        FIREWALL_DIFF_BASE: ${{ inputs.diff-base }}
+        FIREWALL_DIFF_HEAD: ${{ inputs.diff-head }}
+        FIREWALL_SBOM_OUT: ${{ inputs.sbom-out }}
       run: |
         set -euo pipefail
-        node "$GITHUB_ACTION_PATH/../../../tools/license-firewall/check-licenses.mjs" --root "$FIREWALL_ROOT" --strict-manifests
+        ARGS=(--root "$FIREWALL_ROOT")
+        if [ -n "$FIREWALL_REPO_NAME" ]; then
+          ARGS+=(--repo-name "$FIREWALL_REPO_NAME")
+        fi
+        if [ "$FIREWALL_STRICT_MANIFESTS" = "true" ]; then
+          ARGS+=(--strict-manifests)
+        fi
+        if [ "$FIREWALL_SECRET_SCAN" = "true" ]; then
+          ARGS+=(--secret-scan)
+        fi
+        if [ "$FIREWALL_ADR031" = "true" ]; then
+          ARGS+=(--adr031)
+        elif [ "$FIREWALL_ADR031" = "false" ]; then
+          ARGS+=(--no-adr031)
+        fi
+        if [ -n "$FIREWALL_DIFF_BASE" ]; then
+          ARGS+=(--diff-base "$FIREWALL_DIFF_BASE")
+        fi
+        if [ -n "$FIREWALL_DIFF_HEAD" ]; then
+          ARGS+=(--diff-head "$FIREWALL_DIFF_HEAD")
+        fi
+        if [ -n "$FIREWALL_SBOM_OUT" ]; then
+          ARGS+=(--sbom-out "$FIREWALL_SBOM_OUT")
+        fi
+        node "$GITHUB_ACTION_PATH/../../../infra/license-firewall.mjs" "${ARGS[@]}"
