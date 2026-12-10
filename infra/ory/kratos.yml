@@ -1,39 +1,11 @@
-version: v1.3.1
-
-serve:
-  public:
-    base_url: http://127.0.0.1:4433/
-    cors:
-      enabled: true
-      allowed_origins:
-        - http://127.0.0.1:3000
-        - http://127.0.0.1:4200
-        - https://auth.quantrinity.in
-  admin:
-    base_url: http://ory-kratos:4434/
-
-selfservice:
-  default_browser_return_url: http://127.0.0.1:3000/
-  flows:
-    login:
-      ui_url: http://127.0.0.1:3000/auth/login
-    registration:
-      ui_url: http://127.0.0.1:3000/auth/register
-    settings:
-      ui_url: http://127.0.0.1:3000/settings
-    error:
-      ui_url: http://127.0.0.1:3000/auth/error
-
-identity:
-  default_schema_id: quant_user_v1
-  schemas:
-    - id: quant_user_v1
-      url: base64://eyIkc2NoZW1hIjoiaHR0cDovL2pzb24tc2NoZW1hLm9yZy9kcmFmdC0wNy9zY2hlbWEjIiwidGl0bGUiOiJRdWFudE9TIFVzZXIiLCJ0eXBlIjoib2JqZWN0IiwicHJvcGVydGllcyI6eyJ0cmFpdHMiOnsidHlwZSI6Im9iamVjdCIsInByb3BlcnRpZXMiOnsiZW1haWwiOnsidHlwZSI6InN0cmluZyIsImZvcm1hdCI6ImVtYWlsIn19LCJyZXF1aXJlZCI6WyJlbWFpbCJdfX19
-
-courier:
-  smtp:
-    connection_uri: smtps://test:test@127.0.0.1:1025/?skip_ssl_verify=true
-
-log:
-  level: warn
-  format: json
+# ==============================================================================
+# DEPRECATED / DISABLED — LEGACY-REMOVED (ADR-024 / Ticket W0-06)
+# ==============================================================================
+# Ory Kratos & Ory Hydra are disabled and removed from the QuantOS runtime spine.
+# QuantID (`https://id.quantmail.in/oidc`, hosted by `quant-mail` using
+# `panva/oidc-provider`) is the SINGLE authoritative identity issuer across
+# all Quantrinity applications and services.
+# ==============================================================================
+disabled: true
+legacy_removed: true
+replacement_issuer: https://id.quantmail.in/oidc

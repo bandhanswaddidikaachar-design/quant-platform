@@ -18,7 +18,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { createRouterError, QuantRouterError } from './errors.js';
-import { CredentialVault, type CredentialAuthType } from './vault.js';
+import {
+  CredentialVault,
+  type CredentialAuthType,
+  type CredentialVaultOptions,
+} from './vault.js';
 
 export type AIProvider =
   | 'gemini'
@@ -334,6 +338,7 @@ export interface UsageGateFallbackPort {
 
 export interface QuantRouterEngineOptions {
   readonly vault?: CredentialVault;
+  readonly vaultOptions?: CredentialVaultOptions;
   readonly transport?: UpstreamTransport;
   readonly usageGate?: UsageGateFallbackPort;
   readonly quantVllmBaseUrl?: string;
@@ -586,6 +591,7 @@ const ONE_MINUTE_MS = 60_000;
 
 export class QuantRouterEngine {
   readonly vault: CredentialVault;
+  private readonly ownsVault: boolean;
   private readonly transport: UpstreamTransport;
   private readonly usageGate?: UsageGateFallbackPort;
   private readonly quantVllmBaseUrl: string;
@@ -601,7 +607,9 @@ export class QuantRouterEngine {
   private selectionCounter = 0;
 
   constructor(options: QuantRouterEngineOptions = {}) {
-    this.vault = options.vault ?? new CredentialVault({ now: options.now });
+    this.ownsVault = options.vault === undefined;
+    this.vault =
+      options.vault ?? new CredentialVault({ ...options.vaultOptions, now: options.now });
     this.transport = options.transport ?? new FetchUpstreamTransport();
     this.usageGate = options.usageGate;
     this.quantVllmBaseUrl =
@@ -622,6 +630,12 @@ export class QuantRouterEngine {
 
   listModels(): readonly ModelCatalogEntry[] {
     return MODEL_CATALOG;
+  }
+
+  close(): void {
+    if (this.ownsVault) {
+      this.vault.close();
+    }
   }
 
   /**

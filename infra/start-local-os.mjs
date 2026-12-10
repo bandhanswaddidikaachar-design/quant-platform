@@ -49,6 +49,7 @@ async function startAll() {
     running.push({ name: "QuantPay", url: payUrl, ui: false, instance: pay });
 
     const router = createQuantRouterServer({
+      vaultOptions: { allowEphemeral: process.env.NODE_ENV !== "production" },
       quantVllmApiKey: process.env.QUANT_VLLM_API_KEY || "quant-local-dev-key",
     });
     const { url: routerUrl } = await router.listen(PORTS.router, HOST);

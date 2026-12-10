@@ -3,14 +3,19 @@
 // ============================================================================
 //
 // SECURITY GUARANTEES:
-//   1. ENCRYPTED AT REST: Every BYO API key / OAuth token is encrypted with
+//   1. FAIL-CLOSED MASTER KEY: Missing QUANT_ROUTER_VAULT_KEY / masterKey
+//      throws MISSING_MASTER_KEY immediately unless running in non-production
+//      with explicit ALLOW_EPHEMERAL_DEV_VAULT=true (or allowEphemeral: true).
+//   2. ENCRYPTED AT REST: Every BYO API key / OAuth token is encrypted with
 //      AES-256-GCM using a fresh CSPRNG 12-byte IV per write + 16-byte auth tag.
-//   2. CONTEXT-BOUND AAD: Additional Authenticated Data binds
+//   3. CONTEXT-BOUND AAD: Additional Authenticated Data binds
 //      `accountId:ownerId:provider` into the GCM tag, defeating ciphertext
 //      transplantation across accounts or owners.
-//   3. TAMPER REJECTION: Any bit flip in ciphertext, IV, authTag, or AAD fails
+//   4. TAMPER REJECTION: Any bit flip in ciphertext, IV, authTag, or AAD fails
 //      GCM verification cleanly with DECRYPTION_FAILED.
-//   4. ZERO SECRET LEAKAGE: Store & listing methods NEVER return plaintext
+//   5. DURABLE SQLITE WAL BACKING: Persists encrypted envelopes in Node 24
+//      `node:sqlite` WAL storage (zero external runtime deps per ADR-011).
+//   6. ZERO SECRET LEAKAGE: Store & listing methods NEVER return plaintext
 //      secrets or raw ciphertext — only redacted previews (`sk-...abcd`).
 
 import {
@@ -20,6 +25,9 @@ import {
   randomBytes,
   scryptSync,
 } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createRouterError } from './errors.js';
 
 export type CredentialAuthType = 'api_key' | 'oauth_token';
@@ -67,10 +75,41 @@ export interface EncryptedVaultRecord {
 export interface CredentialVaultOptions {
   /**
    * 32-byte Buffer, 64-character hex string, or passphrase string.
-   * Defaults to process.env.QUANT_ROUTER_VAULT_KEY or a fresh ephemeral 32-byte CSPRNG key.
+   * Defaults to process.env.QUANT_ROUTER_VAULT_KEY.
+   * Fails closed with MISSING_MASTER_KEY when absent unless non-production
+   * with `allowEphemeral: true` or `ALLOW_EPHEMERAL_DEV_VAULT=true`.
    */
   readonly masterKey?: Buffer | string;
+  /**
+   * Explicit opt-in for ephemeral in-memory dev/test key generation when no
+   * masterKey is provided. Forbidden when NODE_ENV=production.
+   */
+  readonly allowEphemeral?: boolean;
+  /**
+   * Path to durable SQLite WAL database file (or ':memory:').
+   * Defaults to process.env.QUANT_ROUTER_SQLITE_PATH or ':memory:'.
+   */
+  readonly sqlitePath?: string;
+  /** Optional shared Node 24 DatabaseSync instance. */
+  readonly db?: DatabaseSync;
   readonly now?: () => Date;
+}
+
+interface VaultRow {
+  account_id: string;
+  owner_id: string;
+  provider: string;
+  auth_type: string;
+  label: string;
+  redacted_preview: string;
+  key_fingerprint: string;
+  envelope_version: number;
+  envelope_alg: string;
+  iv_hex: string;
+  auth_tag_hex: string;
+  ciphertext_hex: string;
+  created_at: string;
+  updated_at: string;
 }
 
 const IV_BYTES = 12;
@@ -78,13 +117,26 @@ const AUTH_TAG_BYTES = 16;
 const HEX_64_RE = /^[0-9a-fA-F]{64}$/;
 const SCRYPT_SALT = Buffer.from('quant-router-aes256gcm-vault-v1', 'utf8');
 
-function deriveMasterKey(input?: Buffer | string): Buffer {
+function deriveMasterKey(input?: Buffer | string, allowEphemeral = false): Buffer {
   if (input === undefined) {
     const envKey = process.env.QUANT_ROUTER_VAULT_KEY;
     if (envKey && envKey.trim().length > 0) {
-      return deriveMasterKey(envKey.trim());
+      return deriveMasterKey(envKey.trim(), false);
     }
-    return randomBytes(32);
+
+    const isProduction = process.env.NODE_ENV === 'production';
+    const envAllowsEphemeral = process.env.ALLOW_EPHEMERAL_DEV_VAULT === 'true';
+    if (!isProduction && (allowEphemeral || envAllowsEphemeral)) {
+      return randomBytes(32);
+    }
+
+    throw createRouterError(
+      isProduction && (allowEphemeral || envAllowsEphemeral)
+        ? 'Ephemeral vault key is forbidden when NODE_ENV=production; set QUANT_ROUTER_VAULT_KEY'
+        : 'Missing QUANT_ROUTER_VAULT_KEY: CredentialVault requires an explicit masterKey (set QUANT_ROUTER_VAULT_KEY or ALLOW_EPHEMERAL_DEV_VAULT=true in non-production dev/test)',
+      500,
+      'MISSING_MASTER_KEY',
+    );
   }
 
   if (Buffer.isBuffer(input)) {
@@ -137,20 +189,100 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+function openVaultDatabase(sqlitePath: string): DatabaseSync {
+  const isMemory = sqlitePath === ':memory:' || sqlitePath.startsWith('file::memory:');
+  if (!isMemory) {
+    mkdirSync(path.dirname(path.resolve(sqlitePath)), { recursive: true });
+  }
+  const db = new DatabaseSync(sqlitePath, { timeout: 5000 });
+  if (!isMemory) {
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;');
+  }
+  return db;
+}
+
+function rowToRecord(row: VaultRow): EncryptedVaultRecord {
+  const meta: StoredCredentialMetadata = Object.freeze({
+    accountId: row.account_id,
+    ownerId: row.owner_id,
+    provider: row.provider,
+    authType: row.auth_type === 'oauth_token' ? 'oauth_token' : 'api_key',
+    label: row.label,
+    redactedPreview: row.redacted_preview,
+    keyFingerprint: row.key_fingerprint,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+
+  const envelope: EncryptedEnvelope = Object.freeze({
+    version: 1,
+    alg: 'aes-256-gcm',
+    iv: row.iv_hex,
+    authTag: row.auth_tag_hex,
+    ciphertext: row.ciphertext_hex,
+    keyFingerprint: row.key_fingerprint,
+  });
+
+  return Object.freeze({ meta, envelope });
+}
+
 export class CredentialVault {
   private readonly masterKey: Buffer;
   private readonly keyFingerprint: string;
   private readonly now: () => Date;
-  private readonly records = new Map<string, EncryptedVaultRecord>();
+  private readonly db: DatabaseSync;
+  private readonly ownsDb: boolean;
+  private closed = false;
 
   constructor(options: CredentialVaultOptions = {}) {
-    this.masterKey = deriveMasterKey(options.masterKey);
+    this.masterKey = deriveMasterKey(options.masterKey, options.allowEphemeral === true);
     this.keyFingerprint = computeKeyFingerprint(this.masterKey);
     this.now = options.now ?? (() => new Date());
+
+    if (options.db) {
+      this.db = options.db;
+      this.ownsDb = false;
+    } else {
+      const dbPath = options.sqlitePath ?? process.env.QUANT_ROUTER_SQLITE_PATH ?? ':memory:';
+      this.db = openVaultDatabase(dbPath);
+      this.ownsDb = true;
+    }
+
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS byo_provider_credentials (
+        account_id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        auth_type TEXT NOT NULL CHECK (auth_type IN ('api_key', 'oauth_token')),
+        label TEXT NOT NULL,
+        redacted_preview TEXT NOT NULL,
+        key_fingerprint TEXT NOT NULL,
+        envelope_version INTEGER NOT NULL,
+        envelope_alg TEXT NOT NULL,
+        iv_hex TEXT NOT NULL,
+        auth_tag_hex TEXT NOT NULL,
+        ciphertext_hex TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_vault_owner ON byo_provider_credentials(owner_id);
+    `);
   }
 
   getKeyFingerprint(): string {
     return this.keyFingerprint;
+  }
+
+  getDatabase(): DatabaseSync {
+    return this.db;
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.ownsDb) {
+      this.db.close();
+    }
   }
 
   /**
@@ -183,31 +315,67 @@ export class CredentialVault {
     const authTag = cipher.getAuthTag();
 
     const nowIso = this.now().toISOString();
-    const existing = this.records.get(input.accountId);
+    const existingRow = this.db
+      .prepare('SELECT created_at FROM byo_provider_credentials WHERE account_id = ?')
+      .get(input.accountId) as { created_at: string } | undefined;
 
-    const meta: StoredCredentialMetadata = Object.freeze({
+    const createdAt = existingRow?.created_at ?? nowIso;
+    const authType: CredentialAuthType = input.authType ?? 'api_key';
+    const label = input.label ?? `${input.provider}:${input.accountId}`;
+    const redactedPreview = redactSecret(input.secret);
+    const ivHex = iv.toString('hex');
+    const authTagHex = authTag.toString('hex');
+    const ciphertextHex = encrypted.toString('hex');
+
+    this.db
+      .prepare(
+        `INSERT INTO byo_provider_credentials (
+          account_id, owner_id, provider, auth_type, label, redacted_preview,
+          key_fingerprint, envelope_version, envelope_alg,
+          iv_hex, auth_tag_hex, ciphertext_hex, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(account_id) DO UPDATE SET
+          owner_id = excluded.owner_id,
+          provider = excluded.provider,
+          auth_type = excluded.auth_type,
+          label = excluded.label,
+          redacted_preview = excluded.redacted_preview,
+          key_fingerprint = excluded.key_fingerprint,
+          envelope_version = excluded.envelope_version,
+          envelope_alg = excluded.envelope_alg,
+          iv_hex = excluded.iv_hex,
+          auth_tag_hex = excluded.auth_tag_hex,
+          ciphertext_hex = excluded.ciphertext_hex,
+          updated_at = excluded.updated_at`,
+      )
+      .run(
+        input.accountId,
+        input.ownerId,
+        input.provider,
+        authType,
+        label,
+        redactedPreview,
+        this.keyFingerprint,
+        1,
+        'aes-256-gcm',
+        ivHex,
+        authTagHex,
+        ciphertextHex,
+        createdAt,
+        nowIso,
+      );
+
+    return Object.freeze({
       accountId: input.accountId,
       ownerId: input.ownerId,
       provider: input.provider,
-      authType: input.authType ?? 'api_key',
-      label: input.label ?? `${input.provider}:${input.accountId}`,
-      redactedPreview: redactSecret(input.secret),
+      authType,
+      label,
+      redactedPreview,
       keyFingerprint: this.keyFingerprint,
-      createdAt: existing?.meta.createdAt ?? nowIso,
+      createdAt,
       updatedAt: nowIso,
     });
-
-    const envelope: EncryptedEnvelope = Object.freeze({
-      version: 1,
-      alg: 'aes-256-gcm',
-      iv: iv.toString('hex'),
-      authTag: authTag.toString('hex'),
-      ciphertext: encrypted.toString('hex'),
-      keyFingerprint: this.keyFingerprint,
-    });
-
-    this.records.set(input.accountId, Object.freeze({ meta, envelope }));
-    return meta;
   }
 
   /**
@@ -215,8 +383,11 @@ export class CredentialVault {
    * Validates AAD context and GCM authentication tag; rejects any tampering.
    */
   decrypt(accountId: string, expectedOwnerId?: string, expectedProvider?: string): string {
-    const record = this.records.get(accountId);
-    if (!record) {
+    const row = this.db
+      .prepare('SELECT * FROM byo_provider_credentials WHERE account_id = ?')
+      .get(accountId) as VaultRow | undefined;
+
+    if (!row) {
       throw createRouterError(
         `Credential not found for account '${accountId}'`,
         404,
@@ -224,6 +395,7 @@ export class CredentialVault {
       );
     }
 
+    const record = rowToRecord(row);
     const ownerId = expectedOwnerId ?? record.meta.ownerId;
     const provider = expectedProvider ?? record.meta.provider;
 
@@ -258,7 +430,10 @@ export class CredentialVault {
    * Return redacted metadata for a single account (zero plaintext).
    */
   getMetadata(accountId: string): StoredCredentialMetadata | undefined {
-    return this.records.get(accountId)?.meta;
+    const row = this.db
+      .prepare('SELECT * FROM byo_provider_credentials WHERE account_id = ?')
+      .get(accountId) as VaultRow | undefined;
+    return row ? rowToRecord(row).meta : undefined;
   }
 
   /**
@@ -266,12 +441,21 @@ export class CredentialVault {
    * Guaranteed NEVER to return plaintext secrets or encrypted blobs.
    */
   listMetadata(ownerId?: string): readonly StoredCredentialMetadata[] {
-    const out: StoredCredentialMetadata[] = [];
-    for (const record of this.records.values()) {
-      if (ownerId !== undefined && record.meta.ownerId !== ownerId) continue;
-      out.push(record.meta);
-    }
-    return Object.freeze(out);
+    const rows = (
+      ownerId !== undefined
+        ? this.db
+            .prepare(
+              'SELECT * FROM byo_provider_credentials WHERE owner_id = ? ORDER BY created_at ASC, account_id ASC',
+            )
+            .all(ownerId)
+        : this.db
+            .prepare(
+              'SELECT * FROM byo_provider_credentials ORDER BY created_at ASC, account_id ASC',
+            )
+            .all()
+    ) as unknown as VaultRow[];
+
+    return Object.freeze(rows.map((row) => rowToRecord(row).meta));
   }
 
   /**
@@ -279,28 +463,60 @@ export class CredentialVault {
    * for persistence, backup, or integrity verification.
    */
   exportEncryptedRecord(accountId: string): EncryptedVaultRecord | undefined {
-    const rec = this.records.get(accountId);
-    if (!rec) return undefined;
-    return Object.freeze({
-      meta: Object.freeze({ ...rec.meta }),
-      envelope: Object.freeze({ ...rec.envelope }),
-    });
+    const row = this.db
+      .prepare('SELECT * FROM byo_provider_credentials WHERE account_id = ?')
+      .get(accountId) as VaultRow | undefined;
+    return row ? rowToRecord(row) : undefined;
   }
 
   /**
    * Restore a persisted encrypted record into the vault.
    */
   importEncryptedRecord(record: EncryptedVaultRecord): void {
-    this.records.set(
-      record.meta.accountId,
-      Object.freeze({
-        meta: Object.freeze({ ...record.meta }),
-        envelope: Object.freeze({ ...record.envelope }),
-      }),
-    );
+    this.db
+      .prepare(
+        `INSERT INTO byo_provider_credentials (
+          account_id, owner_id, provider, auth_type, label, redacted_preview,
+          key_fingerprint, envelope_version, envelope_alg,
+          iv_hex, auth_tag_hex, ciphertext_hex, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(account_id) DO UPDATE SET
+          owner_id = excluded.owner_id,
+          provider = excluded.provider,
+          auth_type = excluded.auth_type,
+          label = excluded.label,
+          redacted_preview = excluded.redacted_preview,
+          key_fingerprint = excluded.key_fingerprint,
+          envelope_version = excluded.envelope_version,
+          envelope_alg = excluded.envelope_alg,
+          iv_hex = excluded.iv_hex,
+          auth_tag_hex = excluded.auth_tag_hex,
+          ciphertext_hex = excluded.ciphertext_hex,
+          created_at = excluded.created_at,
+          updated_at = excluded.updated_at`,
+      )
+      .run(
+        record.meta.accountId,
+        record.meta.ownerId,
+        record.meta.provider,
+        record.meta.authType,
+        record.meta.label,
+        record.meta.redactedPreview,
+        record.envelope.keyFingerprint,
+        record.envelope.version,
+        record.envelope.alg,
+        record.envelope.iv,
+        record.envelope.authTag,
+        record.envelope.ciphertext,
+        record.meta.createdAt,
+        record.meta.updatedAt,
+      );
   }
 
   delete(accountId: string): boolean {
-    return this.records.delete(accountId);
+    const result = this.db
+      .prepare('DELETE FROM byo_provider_credentials WHERE account_id = ?')
+      .run(accountId);
+    return Number(result.changes) > 0;
   }
 }

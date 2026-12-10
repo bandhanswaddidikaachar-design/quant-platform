@@ -95,6 +95,7 @@ async function main() {
   const router = createQuantRouterServer({
     transport: routerTransport,
     usageGate: httpUsageGate,
+    vaultOptions: { masterKey: "smoke-wave0-local-dev-vault-key-32b!" },
     quantVllmApiKey: "quant-internal-vllm-token",
   });
   const { url: routerUrl } = await router.listen(0, "127.0.0.1");

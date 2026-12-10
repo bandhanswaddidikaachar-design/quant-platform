@@ -3,21 +3,19 @@
  *
  * Implements RFC 7519 compact JWS (HS256) with constant-time signature comparison,
  * strict fail-closed claim validation (exp, nbf, iat, sub, tenantId, scopes),
- * key-ID (`kid`) rotation support, and Ory Hydra OIDC/JWKS bridge configuration.
+ * and key-ID (`kid`) rotation support.
+ *
+ * Single authoritative identity issuer (ADR-024): `https://id.quantmail.in/oidc`
+ * (Quant ID hosted by QuantMail). Legacy Ory Hydra/Kratos bridge is disabled.
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { generateUuidV7 } from './events.js';
 
 /**
- * Legacy default issuer for the local HMAC signer / Ory Hydra bridge.
- *
- * @deprecated For interactive user login use Quant ID (QuantMail OIDC), configured via
- * `@quant/core-sdk/quant-id` with an explicit issuer (default
- * `https://id.quantmail.in/oidc`). This Hydra-oriented default is kept unchanged only
- * for backward compatibility of the HS256 token path.
+ * Single authoritative Quant ID (QuantMail OIDC) issuer URL (ADR-024).
  */
-export const DEFAULT_QUANT_ISSUER = 'https://auth.quantrinity.in';
+export const DEFAULT_QUANT_ISSUER = 'https://id.quantmail.in/oidc';
 export const DEFAULT_QUANT_AUDIENCE = 'quant-os';
 const MIN_SECRET_BYTES = 16;
 
@@ -33,7 +31,8 @@ export type QuantAuthErrorCode =
   | 'MISSING_TENANT'
   | 'INVALID_ISSUER'
   | 'INVALID_AUDIENCE'
-  | 'INVALID_CLAIMS';
+  | 'INVALID_CLAIMS'
+  | 'LEGACY_BRIDGE_DISABLED';
 
 export class QuantAuthError extends Error {
   public readonly code: QuantAuthErrorCode;
@@ -70,7 +69,7 @@ export interface QuantPrincipal {
   readonly nbf?: number;
   /** Unique JWT identifier */
   readonly jti: string;
-  /** Key ID used to sign the token (bridges Ory Hydra JWKS rotation) */
+  /** Key ID used to sign the token for key rotation */
   readonly kid?: string;
 }
 
@@ -111,7 +110,11 @@ export type VerifyQuantTokenResult =
   | { readonly ok: true; readonly principal: QuantPrincipal }
   | { readonly ok: false; readonly error: QuantAuthError };
 
+/**
+ * @deprecated Legacy Ory Hydra JWKS bridge configuration (disabled/removed per ADR-024).
+ */
 export interface OryHydraJwksBridgeConfig {
+  readonly disabled: true;
   readonly issuer: string;
   readonly discoveryUrl: string;
   readonly jwksUri: string;
@@ -417,21 +420,16 @@ export function verifyQuantTokenSafe(
 }
 
 /**
- * Derive standard Ory Hydra OIDC discovery & JWKS bridge configuration so services
- * can transition seamlessly from local HMAC tokens to Ory Hydra asymmetric JWKS.
+ * @deprecated Ory Hydra/Kratos bridge is disabled and legacy-removed per ADR-024.
+ * Always fails closed with `QuantAuthError('LEGACY_BRIDGE_DISABLED')`.
+ * Use Quant ID (`https://id.quantmail.in/oidc`) via `@quant/core-sdk/quant-id`.
  */
 export function createOryHydraJwksBridgeConfig(
-  issuerUrl = DEFAULT_QUANT_ISSUER,
-  adminUrl = 'http://ory-hydra:4445',
-): OryHydraJwksBridgeConfig {
-  const cleanIssuer = issuerUrl.replace(/\/+$/, '');
-  const cleanAdmin = adminUrl.replace(/\/+$/, '');
-  return Object.freeze({
-    issuer: cleanIssuer,
-    discoveryUrl: `${cleanIssuer}/.well-known/openid-configuration`,
-    jwksUri: `${cleanIssuer}/.well-known/jwks.json`,
-    tokenEndpoint: `${cleanIssuer}/oauth2/token`,
-    introspectionEndpoint: `${cleanAdmin}/admin/oauth2/introspect`,
-    supportedAlgorithms: ['RS256', 'ES256', 'EdDSA'] as const,
-  });
+  _issuerUrl = DEFAULT_QUANT_ISSUER,
+  _adminUrl = '',
+): never {
+  throw new QuantAuthError(
+    'LEGACY_BRIDGE_DISABLED',
+    `Ory Hydra/Kratos bridge is disabled and legacy-removed (ADR-024). Use single QuantID issuer: ${DEFAULT_QUANT_ISSUER}`,
+  );
 }

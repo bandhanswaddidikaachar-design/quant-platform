@@ -27,7 +27,6 @@ import {
   type PayoutServiceOptions,
 } from './marketplace.js';
 import { UsageGate, type UsageGateOptions } from './usage-gate.js';
-import { renderQuantPayHtml } from './quant-pay-ui.js';
 
 export interface McpToolDescriptor {
   readonly name: string;
@@ -169,6 +168,7 @@ const UNCONFIGURED_PAYOUT_RAIL: PayoutRailPort = {
 };
 
 export interface QuantPayServerOptions {
+  readonly sqlitePath?: string;
   readonly ledger?: QuantLedger;
   readonly usageGate?: UsageGate;
   readonly usageGateOptions?: UsageGateOptions;
@@ -262,9 +262,11 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
 
 export function createQuantPayServer(options: QuantPayServerOptions = {}): QuantPayServerInstance {
   const now = options.now ?? (() => new Date());
-  const ledger = options.ledger ?? new QuantLedger({ now });
+  const ownsLedger = options.ledger === undefined;
+  const ledger = options.ledger ?? new QuantLedger({ now, sqlitePath: options.sqlitePath });
   const openMeter = options.openMeter ?? new OpenMeterEmitter({ ...options.openMeterOptions, now });
 
+  const ownsUsageGate = options.usageGate === undefined;
   const usageGate =
     options.usageGate ??
     new UsageGate(ledger, {
@@ -305,11 +307,22 @@ export function createQuantPayServer(options: QuantPayServerOptions = {}): Quant
       const parsedUrl = new URL(req.url ?? '/', 'http://localhost');
       const pathname = parsedUrl.pathname;
 
-      // GET / — Standalone QuantPay Financial Core Obsidian Console UI
+      // GET / — Headless QuantPay Spine Service Metadata (ADR-031: zero UI apps in quant-platform)
       if ((method === 'GET' || method === 'HEAD') && (pathname === '/' || pathname === '')) {
-        const html = renderQuantPayHtml();
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-powered-by': 'QuantPay/3.0' });
-        if (method === 'HEAD') res.end(); else { res.write(html); res.end(); }
+        const body = JSON.stringify({
+          service: 'quant-pay',
+          version: '3.0.0',
+          status: 'ok',
+          health: '/health',
+          mcp: '/mcp',
+        });
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-length': Buffer.byteLength(body),
+          'cache-control': 'no-store',
+        });
+        if (method === 'HEAD') res.end();
+        else res.end(body);
         return;
       }
 
@@ -560,12 +573,21 @@ export function createQuantPayServer(options: QuantPayServerOptions = {}): Quant
       });
     },
     close() {
+      const cleanup = () => {
+        if (ownsUsageGate) usageGate.close();
+        if (ownsLedger) ledger.close();
+      };
       return new Promise((resolve, reject) => {
         if (!server.listening) {
+          cleanup();
           resolve();
           return;
         }
-        server.close((err) => (err ? reject(err) : resolve()));
+        server.close((err) => {
+          cleanup();
+          if (err) reject(err);
+          else resolve();
+        });
       });
     },
   };

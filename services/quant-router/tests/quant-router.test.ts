@@ -114,7 +114,10 @@ describe('QuantRouterEngine — priority/round-robin routing, 429/503 cooldown f
       },
     };
 
-    const engine = new QuantRouterEngine({ transport });
+    const engine = new QuantRouterEngine({
+      transport,
+      vaultOptions: { masterKey: 'test-vault-master-key-quant-router-2026' },
+    });
     engine.registerAccount({
       accountId: 'gem-primary-a',
       ownerId: 'alice',
@@ -186,6 +189,7 @@ describe('QuantRouterEngine — priority/round-robin routing, 429/503 cooldown f
 
     const engine = new QuantRouterEngine({
       transport,
+      vaultOptions: { masterKey: 'test-vault-master-key-quant-router-2026' },
       now: () => new Date(nowMs),
       rateLimitCooldownMs: 20_000,
       serverErrorCooldownMs: 10_000,
@@ -297,7 +301,11 @@ describe('QuantRouterEngine — priority/round-robin routing, 429/503 cooldown f
       },
     };
 
-    const engine = new QuantRouterEngine({ transport, usageGate });
+    const engine = new QuantRouterEngine({
+      transport,
+      usageGate,
+      vaultOptions: { masterKey: 'test-vault-master-key-quant-router-2026' },
+    });
     engine.registerAccount({
       accountId: 'gem-only',
       ownerId: 'alice',
@@ -387,7 +395,11 @@ describe('QuantRouter HTTP server — live OpenAI proxy, secret redaction, failo
       release: () => undefined,
     };
 
-    app = createQuantRouterServer({ transport, usageGate });
+    app = createQuantRouterServer({
+      transport,
+      usageGate,
+      vaultOptions: { masterKey: 'test-vault-master-key-quant-router-2026' },
+    });
     const { url } = await app.listen(0);
 
     // 1. GET /health

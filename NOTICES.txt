@@ -3,8 +3,6 @@ THIRD-PARTY SOFTWARE NOTICES AND INFORMATION — quant-platform
 This repository adheres strictly to QuantOS Permissive License Policy.
 All upstream open-source copyrights and licenses are preserved below:
 
-- ory/kratos (Apache-2.0) [integration: sidecar]
-- ory/hydra (Apache-2.0) [integration: sidecar]
 - juspay/hyperswitch (Apache-2.0) [integration: soft-fork]
 - tigerbeetle/tigerbeetle (Apache-2.0) [integration: sidecar]
 - formancehq/ledger (MIT) [integration: sidecar]

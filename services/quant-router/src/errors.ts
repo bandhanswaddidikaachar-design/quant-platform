@@ -4,6 +4,7 @@
 
 export type QuantRouterErrorCode =
   | 'INVALID_REQUEST'
+  | 'MISSING_MASTER_KEY'
   | 'INVALID_MASTER_KEY'
   | 'INVALID_PROVIDER'
   | 'CREDENTIAL_NOT_FOUND'
