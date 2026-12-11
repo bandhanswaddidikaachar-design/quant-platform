@@ -59,7 +59,7 @@ jobs:
           node-version: ${{ inputs.node-version }}
 
       - name: Enforce License, Banned-OSS, EE-Path, Secret & ADR-031 Firewall
-        uses: quantrinitylab/quant-platform/.github/actions/license-firewall@main
+        uses: Kundan854410/quant-platform/.github/actions/license-firewall@main
         with:
           root: target-repo
           repo-name: ${{ inputs.repo_name }}
