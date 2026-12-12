@@ -1,0 +1,73 @@
+{
+  "schemaVersion": "1.0",
+  "runtime": {
+    "edition": "oss",
+    "enterpriseFeaturesEnabled": false,
+    "bindHost": "127.0.0.1",
+    "port": 8080,
+    "requireSpineAuth": true,
+    "accountPoolingAllowed": false
+  },
+  "logging": {
+    "scrubPromptContent": true,
+    "redactHeaders": ["authorization", "x-api-key", "x-bf-vk", "cookie"]
+  },
+  "semanticCache": {
+    "enabled": false,
+    "maxTtlSeconds": 3600,
+    "keyScope": ["tenantId", "workspaceId", "modelAlias", "promptSha256"]
+  },
+  "egressAllowlist": [
+    "api.deepseek.com",
+    "api.openai.com",
+    "api.anthropic.com",
+    "generativelanguage.googleapis.com"
+  ],
+  "routes": {
+    "quant-fast": {
+      "provider": "deepseek",
+      "upstreamModel": "deepseek-chat",
+      "virtualKeyId": "vk_quant_fast_default",
+      "region": "ap-south-1",
+      "licenseClass": "permissive-oss",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+      "dailyBudgetUsd": 25
+    },
+    "quant-reason": {
+      "provider": "deepseek",
+      "upstreamModel": "deepseek-reasoner",
+      "virtualKeyId": "vk_quant_reason_default",
+      "region": "ap-south-1",
+      "licenseClass": "permissive-oss",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+      "dailyBudgetUsd": 50
+    },
+    "quant-code": {
+      "provider": "deepseek",
+      "upstreamModel": "deepseek-coder",
+      "virtualKeyId": "vk_quant_code_default",
+      "region": "ap-south-1",
+      "licenseClass": "permissive-oss",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+      "dailyBudgetUsd": 40
+    },
+    "quant-vision": {
+      "provider": "deepseek",
+      "upstreamModel": "deepseek-vl2-approved",
+      "virtualKeyId": "vk_quant_vision_default",
+      "region": "ap-south-1",
+      "licenseClass": "permissive-oss",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+      "dailyBudgetUsd": 30
+    },
+    "quant-embed": {
+      "provider": "self-hosted",
+      "upstreamModel": "quant-embed-v1",
+      "virtualKeyId": "vk_quant_embed_default",
+      "region": "ap-south-1",
+      "licenseClass": "self-hosted",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+      "dailyBudgetUsd": 15
+    }
+  }
+}

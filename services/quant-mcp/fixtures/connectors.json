@@ -1,0 +1,172 @@
+{
+  "version": 1,
+  "description": "Offline record/replay fixtures for quant-mcp CI. No live network and no real credentials are present; connector credentials are registered server-side at runtime via QuantIdTokenVault.registerConnectorCredential().",
+  "servers": [
+    {
+      "serverId": "quant-mail",
+      "baseUrl": "https://mail.quantrinity.in/mcp",
+      "destinationAllowlist": ["mail.quantrinity.in"],
+      "tools": [
+        {
+          "name": "quant.mail.messages.list",
+          "description": "List recent messages in a mail folder (read-only).",
+          "riskLevel": "read",
+          "requiredScopes": ["mail:read"],
+          "idempotent": true,
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string",
+                "description": "Mail folder, e.g. inbox or sent.",
+                "enum": ["inbox", "sent", "archive", "trash"]
+              },
+              "limit": {
+                "type": "integer",
+                "description": "Maximum number of messages to return."
+              }
+            },
+            "required": ["folder"],
+            "additionalProperties": false
+          },
+          "replay": {
+            "status": 200,
+            "body": {
+              "folder": "inbox",
+              "count": 2,
+              "messages": [
+                {
+                  "id": "msg_fixture_001",
+                  "subject": "Welcome to QuantMail",
+                  "from": "team@quantrinity.in",
+                  "unread": true
+                },
+                {
+                  "id": "msg_fixture_002",
+                  "subject": "Quarterly architecture review",
+                  "from": "arch@quantrinity.in",
+                  "unread": false
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "quant.mail.message.send",
+          "description": "Send a new message from the tenant mailbox (state mutation).",
+          "riskLevel": "write",
+          "requiredScopes": ["mail:write"],
+          "requiresApprovalCard": true,
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "to": { "type": "string", "description": "Recipient address." },
+              "subject": { "type": "string", "description": "Message subject." },
+              "body": { "type": "string", "description": "Plain-text body." }
+            },
+            "required": ["to", "subject", "body"],
+            "additionalProperties": false
+          },
+          "replay": {
+            "status": 200,
+            "body": {
+              "queued": true,
+              "messageId": "msg_fixture_queued_001"
+            }
+          }
+        },
+        {
+          "name": "quant.mail.message.delete",
+          "description": "Permanently delete a message (irreversible).",
+          "riskLevel": "destructive",
+          "requiredScopes": ["mail:write"],
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "description": "Message identifier." }
+            },
+            "required": ["id"],
+            "additionalProperties": false
+          },
+          "replay": {
+            "status": 200,
+            "body": {
+              "deleted": true,
+              "id": "msg_fixture_001"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "serverId": "quant-drive",
+      "baseUrl": "https://drive.quantrinity.in/mcp",
+      "destinationAllowlist": ["drive.quantrinity.in"],
+      "tools": [
+        {
+          "name": "quant.drive.files.search",
+          "description": "Search files and folders in the tenant drive (read-only).",
+          "riskLevel": "read",
+          "requiredScopes": ["drive:read"],
+          "idempotent": true,
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "query": { "type": "string", "description": "Full-text search query." }
+            },
+            "required": ["query"],
+            "additionalProperties": false
+          },
+          "replay": {
+            "status": 200,
+            "body": {
+              "query": "architecture",
+              "count": 1,
+              "files": [
+                {
+                  "id": "file_fixture_001",
+                  "name": "quant-os-architecture.pdf",
+                  "mimeType": "application/pdf",
+                  "sizeBytes": 482133
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "serverId": "quant-local-fixture",
+      "baseUrl": "http://127.0.0.1:4010/mcp",
+      "destinationAllowlist": ["127.0.0.1"],
+      "allowLoopbackFixture": true,
+      "loopbackFixture": {
+        "port": 4010,
+        "pathPrefix": "/mcp"
+      },
+      "tools": [
+        {
+          "name": "quant.local.echo",
+          "description": "Loopback-only echo tool used to prove strict fixture binding.",
+          "riskLevel": "read",
+          "requiredScopes": ["local:read"],
+          "idempotent": true,
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "value": { "type": "string", "description": "Value to echo." }
+            },
+            "additionalProperties": false
+          },
+          "replay": {
+            "status": 200,
+            "body": {
+              "ok": true,
+              "echo": "fixture"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

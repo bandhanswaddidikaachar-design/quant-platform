@@ -1,0 +1,21 @@
+{
+  "oracleRef": "935817c66f",
+  "note": "Messages dialect: basic multi-turn text. If deepseek-ai/deepseek-recipe@935817c66f disagrees, upstream wins and this fixture is corrected.",
+  "normalize": {
+    "dialect": "messages",
+    "payload": {
+      "system": "You are Quant, a precise assistant.",
+      "temperature": 0.6,
+      "messages": [
+        { "role": "user", "content": "Summarize the plan in one sentence." },
+        {
+          "role": "assistant",
+          "content": [
+            { "type": "text", "text": "Ship the local P0 security and eval spine first." }
+          ]
+        },
+        { "role": "user", "content": "Then what?" }
+      ]
+    }
+  }
+}

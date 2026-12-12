@@ -23,6 +23,7 @@ export const ALLOWED_LICENSES = new Set([
   'APACHE-2.0',
   'BSD-2-CLAUSE',
   'BSD-3-CLAUSE',
+  'CC0-1.0',
   'ISC',
   'OFL-1.1',
   'MPL-2.0',
@@ -47,6 +48,10 @@ export const BANNED_LICENSE_PATTERNS = [
   /^EUPL(?:-|$)/i,
   /^PROPRIETARY$/i,
   /^SEE\s+LICENSE/i,
+  /^NOASSERTION$/i,
+  /^NONE$/i,
+  /^LOBE(?:HUB)?[-_\s]?COMMUNITY/i,
+  /^DEEPSEEK[-_\s]?LICENSE/i,
 ];
 
 /**
@@ -78,6 +83,16 @@ export const BANNED_PROJECTS = [
   { id: 'hashicorp/vault', match: /(^|[/])hashicorp\/vault($|[:/])/i },
   { id: 'blender', match: /(^|[/@._-])blender($|[/._-])/i },
   { id: 'loops', match: /(^|[/])(pixelfed\/loops|loops)($|[:/])/i },
+  // Phase 1 OSS-harvest (Western + Chinese) quarantined projects.
+  { id: 'cherry-studio', match: /(^|[/@._-])cherry-studio($|[/@._-])/i },
+  { id: 'lobehub/lobehub', match: /(^|[/@._-])lobehub($|[/@._-])/i },
+  { id: 'lobe-chat', match: /(^|[/@._-])lobe-chat($|[/@._-])/i },
+  { id: 'langgenius/dify', match: /(^|[/@._-])dify($|[/@._-])/i },
+  { id: 'OpenBMB/PilotDeck', match: /(^|[/@._-])pilotdeck($|[/@._-])/i },
+  { id: 'zaidmukaddam/scira', match: /(^|[/@._-])scira($|[/@._-])/i },
+  { id: 'khoj-ai/khoj', match: /(^|[/@._-])khoj($|[/@._-])/i },
+  { id: 'opendatalab/MinerU', match: /(^|[/@._-])mineru($|[/@._-])/i },
+  { id: 'omnivoice', match: /(^|[/@._-])omnivoice($|[/@._-])/i },
 ];
 
 const IGNORED_DIRS = new Set([

@@ -1,0 +1,35 @@
+# QuantOS v3.0 — OpenSandbox Phase 2 Spike Compose (SPEC §9.2, PLAN §3.3 D1)
+# Upstream: opensandbox-group/OpenSandbox (Apache-2.0, release-1.3.0)
+# Controls: loopback-only control plane, read-only rootfs, cap_drop ALL, no guest docker.sock exposure.
+
+name: quant-opensandbox-spike
+
+services:
+  opensandbox-controller:
+    image: ${OPENSANDBOX_IMAGE:-opensandbox/server:release-1.3.0}
+    container_name: quant-opensandbox-controller
+    restart: "no"
+    read_only: true
+    user: "65532:65532"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      OPENSANDBOX_DEFAULT_NETWORK: none
+      OPENSANDBOX_MAX_CPU: "2"
+      OPENSANDBOX_MAX_MEM_MIB: "512"
+      OPENSANDBOX_MAX_PIDS: "64"
+    ports:
+      - "127.0.0.1:8099:8099"
+    networks:
+      - quant-sandbox-control
+
+networks:
+  quant-sandbox-control:
+    internal: true

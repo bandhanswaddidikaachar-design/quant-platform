@@ -1,0 +1,52 @@
+{
+  "oracleRef": "935817c66f",
+  "note": "Messages dialect: extended thinking + tool_use + tool_result. If deepseek-ai/deepseek-recipe@935817c66f disagrees, upstream wins and this fixture is corrected.",
+  "normalize": {
+    "dialect": "messages",
+    "payload": {
+      "thinking": { "type": "enabled", "budget_tokens": 2048 },
+      "reasoning_effort": "high",
+      "temperature": 0.2,
+      "top_p": 0.9,
+      "tools": [
+        {
+          "name": "calculator",
+          "description": "Add two integers.",
+          "input_schema": {
+            "type": "object",
+            "properties": { "a": { "type": "integer" }, "b": { "type": "integer" } },
+            "required": ["a", "b"]
+          }
+        }
+      ],
+      "messages": [
+        { "role": "user", "content": "What is 2 + 3? Use the calculator." },
+        {
+          "role": "assistant",
+          "reasoning_effort": "high",
+          "content": [
+            { "type": "thinking", "thinking": "The user wants arithmetic, so call the calculator." },
+            { "type": "text", "text": "Let me compute that." },
+            {
+              "type": "tool_use",
+              "id": "call_calc_1",
+              "name": "calculator",
+              "input": { "a": 2, "b": 3 }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "call_calc_1",
+              "content": "5"
+            }
+          ]
+        },
+        { "role": "assistant", "content": "2 + 3 = 5." }
+      ]
+    }
+  }
+}

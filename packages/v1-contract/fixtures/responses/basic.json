@@ -1,0 +1,14 @@
+{
+  "oracleRef": "935817c66f",
+  "note": "Responses dialect: basic text input + instructions. If deepseek-ai/deepseek-recipe@935817c66f disagrees, upstream wins and this fixture is corrected.",
+  "normalize": {
+    "dialect": "responses",
+    "payload": {
+      "model": "deepseek-v4.1",
+      "reasoning": { "effort": "medium" },
+      "max_output_tokens": 1024,
+      "instructions": "You answer in one short paragraph.",
+      "input": "What is the first milestone of Wave 1?"
+    }
+  }
+}

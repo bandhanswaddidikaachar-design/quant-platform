@@ -1,0 +1,39 @@
+{
+  "oracleRef": "935817c66f",
+  "note": "Responses dialect: function_call + function_call_output + assistant text. If deepseek-ai/deepseek-recipe@935817c66f disagrees, upstream wins and this fixture is corrected.",
+  "normalize": {
+    "dialect": "responses",
+    "payload": {
+      "model": "deepseek-v4.1",
+      "max_output_tokens": 2048,
+      "instructions": "Use tools when they help.",
+      "tools": [
+        {
+          "type": "function",
+          "name": "calculator",
+          "description": "Add two integers.",
+          "parameters": {
+            "type": "object",
+            "properties": { "a": { "type": "integer" }, "b": { "type": "integer" } },
+            "required": ["a", "b"]
+          }
+        }
+      ],
+      "input": [
+        { "type": "message", "role": "user", "content": "What is 2 + 3?" },
+        {
+          "type": "function_call",
+          "call_id": "call_calc_2",
+          "name": "calculator",
+          "arguments": "{\"a\":2,\"b\":3}"
+        },
+        { "type": "function_call_output", "call_id": "call_calc_2", "output": "5" },
+        {
+          "type": "message",
+          "role": "assistant",
+          "content": [{ "type": "output_text", "text": "2 + 3 = 5." }]
+        }
+      ]
+    }
+  }
+}

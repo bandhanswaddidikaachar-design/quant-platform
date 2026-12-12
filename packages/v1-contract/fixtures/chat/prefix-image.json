@@ -1,0 +1,29 @@
+{
+  "oracleRef": "935817c66f",
+  "note": "Chat Completions dialect: multimodal user turn + assistant prefix continuation. If deepseek-ai/deepseek-recipe@935817c66f disagrees, upstream wins and this fixture is corrected.",
+  "normalize": {
+    "dialect": "chat_completions",
+    "payload": {
+      "model": "deepseek-v4.1",
+      "temperature": 0.3,
+      "prefix": true,
+      "prefix_text": "The diagram shows",
+      "messages": [
+        { "role": "system", "content": "You are a vision assistant." },
+        {
+          "role": "user",
+          "content": [
+            { "type": "text", "text": "Describe this diagram." },
+            {
+              "type": "image_url",
+              "image_url": {
+                "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+              }
+            }
+          ]
+        },
+        { "role": "assistant", "content": "The diagram shows" }
+      ]
+    }
+  }
+}

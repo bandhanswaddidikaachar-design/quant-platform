@@ -1,0 +1,48 @@
+# QuantOS v3.0 — Unmodified OSS Bifrost Sidecar (D4, SPEC §4.2)
+#
+# Governance:
+#   - Apache-2.0 OSS build only, pinned by immutable SHA-256 digest (NEVER `ent-*`, NEVER `:latest`).
+#   - Dedicated private internal network (`quant-bifrost-internal`), zero public ports, zero shared bridge exposure.
+#   - Spine-to-Bifrost shared auth secret + VK vault secret required at startup (fail-closed env expansion).
+
+name: quant-bifrost-sidecar
+
+services:
+  bifrost:
+    image: ${BIFROST_OSS_IMAGE:-maximhq/bifrost@sha256:0000000000000000000000000000000000000000000000000000000000000001}
+    container_name: quant-spine-bifrost
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      BIFROST_CONFIG_PATH: /etc/bifrost/config.json
+      BIFROST_PORT: "8080"
+      BIFROST_LOG_SCRUB_PROMPTS: "true"
+      BIFROST_SEMANTIC_CACHE_ENABLED: "false"
+      BIFROST_REQUIRE_SPINE_AUTH: "true"
+      BIFROST_SPINE_AUTH_TOKEN: ${BIFROST_SPINE_AUTH_TOKEN:?BIFROST_SPINE_AUTH_TOKEN must be set}
+      BIFROST_VK_STORE_SECRET: ${BIFROST_VK_STORE_SECRET:?BIFROST_VK_STORE_SECRET must be set}
+    volumes:
+      - ./config.json:/etc/bifrost/config.json:ro
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - quant-bifrost-internal
+
+networks:
+  quant-bifrost-internal:
+    internal: true

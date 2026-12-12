@@ -19,11 +19,22 @@
     "typecheck:pay": "pnpm --dir services/quant-pay exec tsc --noEmit",
     "typecheck:router": "pnpm --dir services/quant-router exec tsc --noEmit",
     "typecheck:backbone": "pnpm --dir services/quant-backbone exec tsc --noEmit",
-    "typecheck:all": "pnpm run typecheck:sdk && pnpm run typecheck:pay && pnpm run typecheck:router && pnpm run typecheck:backbone",
+    "typecheck:v1-contract": "pnpm --dir packages/v1-contract exec tsc --noEmit",
+    "typecheck:mcp": "pnpm --dir services/quant-mcp exec tsc --noEmit",
+    "typecheck:workflow": "pnpm --dir services/quant-workflow exec tsc --noEmit",
+    "typecheck:all": "pnpm run typecheck:sdk && pnpm run typecheck:v1-contract && pnpm run typecheck:pay && pnpm run typecheck:router && pnpm run typecheck:backbone && pnpm run typecheck:mcp && pnpm run typecheck:workflow",
     "test:sdk": "pnpm --dir packages/core-sdk test",
+    "test:v1-contract": "pnpm --dir packages/v1-contract test",
     "test:pay": "pnpm --dir services/quant-pay test",
     "test:router": "pnpm --dir services/quant-router test",
     "test:backbone": "pnpm --dir services/quant-backbone test",
-    "test:all": "pnpm run test:licenses && pnpm run test:sdk && pnpm run test:pay && pnpm run test:router && pnpm run test:backbone"
+    "test:mcp": "pnpm --dir services/quant-mcp test",
+    "test:workflow": "pnpm --dir services/quant-workflow test",
+    "test:bifrost": "node --test tests/bifrost/bifrost-harness.test.mjs",
+    "test:sandbox": "node --test tests/sandbox/opensandbox-baseline.test.mjs tests/sandbox/phase5-operator.test.mjs",
+    "test:memory": "node --test tests/memory/memory-bakeoff.test.mjs",
+    "test:retrieval": "node --test tests/retrieval/retrieval-ocr.test.mjs",
+    "test:voice": "node --test tests/voice/voice-worker.test.mjs",
+    "test:all": "pnpm run test:licenses && pnpm run test:sdk && pnpm run test:v1-contract && pnpm run test:pay && pnpm run test:router && pnpm run test:backbone && pnpm run test:mcp && pnpm run test:workflow && pnpm run test:bifrost && pnpm run test:sandbox && pnpm run test:memory && pnpm run test:retrieval && pnpm run test:voice"
   }
 }

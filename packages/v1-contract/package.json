@@ -1,0 +1,32 @@
+{
+  "name": "@quant/v1-contract",
+  "version": "1.0.0",
+  "description": "QuantOS /v1 translation contract — deterministic normalization, rendering and Bifrost routing for the Messages, Chat Completions and Responses dialects (oracle: deepseek-recipe@935817c66f).",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

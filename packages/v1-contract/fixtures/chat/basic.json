@@ -1,0 +1,22 @@
+{
+  "oracleRef": "935817c66f",
+  "note": "Chat Completions dialect: basic turn with reasoning_content. If deepseek-ai/deepseek-recipe@935817c66f disagrees, upstream wins and this fixture is corrected.",
+  "normalize": {
+    "dialect": "chat_completions",
+    "payload": {
+      "model": "deepseek-v4.1",
+      "temperature": 0.5,
+      "top_p": 0.95,
+      "max_tokens": 512,
+      "messages": [
+        { "role": "system", "content": "You are Quant, a precise assistant." },
+        { "role": "user", "content": "Give me a one-line status." },
+        {
+          "role": "assistant",
+          "content": "P0 security and eval spine is in progress."
+        },
+        { "role": "user", "content": "Good. Next milestone?" }
+      ]
+    }
+  }
+}

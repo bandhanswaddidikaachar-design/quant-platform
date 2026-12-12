@@ -1,0 +1,76 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://quant-os.local/schemas/firewall-report-schema.json",
+  "title": "QuantOS License Firewall Structured Report",
+  "description": "Deterministic machine-readable report emitted by infra/license-firewall.mjs --report-out <path>.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "verdict",
+    "ok",
+    "repoName",
+    "stats",
+    "violations",
+    "toolVersion"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": ["ALLOW", "DENY"]
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "repoName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "toolVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "upstreamsChecked",
+        "packagesChecked",
+        "lockfilesChecked",
+        "goModulesChecked",
+        "cargoDepsChecked",
+        "composeImagesChecked",
+        "dockerfileImagesChecked",
+        "diffLinesScanned"
+      ],
+      "properties": {
+        "upstreamsChecked": { "type": "integer", "minimum": 0 },
+        "packagesChecked": { "type": "integer", "minimum": 0 },
+        "lockfilesChecked": { "type": "integer", "minimum": 0 },
+        "goModulesChecked": { "type": "integer", "minimum": 0 },
+        "cargoDepsChecked": { "type": "integer", "minimum": 0 },
+        "composeImagesChecked": { "type": "integer", "minimum": 0 },
+        "dockerfileImagesChecked": { "type": "integer", "minimum": 0 },
+        "diffLinesScanned": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "violations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "subject", "file", "message"],
+        "properties": {
+          "type": { "type": "string", "minLength": 1 },
+          "subject": { "type": "string" },
+          "file": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  }
+}

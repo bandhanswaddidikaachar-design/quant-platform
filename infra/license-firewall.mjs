@@ -27,6 +27,8 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+export const FIREWALL_TOOL_VERSION = '1.0.0';
+
 export const CATALOG_BANNED_PROJECTS = [
   { id: 'openim-sdk-core', match: /(^|[/@._-])openim-sdk-core($|[/@._-])/i },
   { id: 'openimsdk/openim-sdk-core', match: /openimsdk\/openim-sdk-core/i },
@@ -59,6 +61,16 @@ export const CATALOG_BANNED_PROJECTS = [
   { id: 'livepeer/go-livepeer', match: /livepeer\/go-livepeer/i },
   { id: 'alpaca-network/perplexica', match: /alpaca-network\/perplexica/i },
   { id: 'perplexica', match: /(^|[/@._-])perplexica($|[/@._-])/i },
+  // Phase 1 OSS-harvest (Western + Chinese) quarantined projects.
+  { id: 'cherry-studio', match: /(^|[/@._-])cherry-studio($|[/@._-])/i },
+  { id: 'lobehub/lobehub', match: /(^|[/@._-])lobehub($|[/@._-])/i },
+  { id: 'lobe-chat', match: /(^|[/@._-])lobe-chat($|[/@._-])/i },
+  { id: 'langgenius/dify', match: /(^|[/@._-])dify($|[/@._-])/i },
+  { id: 'OpenBMB/PilotDeck', match: /(^|[/@._-])pilotdeck($|[/@._-])/i },
+  { id: 'zaidmukaddam/scira', match: /(^|[/@._-])scira($|[/@._-])/i },
+  { id: 'khoj-ai/khoj', match: /(^|[/@._-])khoj($|[/@._-])/i },
+  { id: 'opendatalab/MinerU', match: /(^|[/@._-])mineru($|[/@._-])/i },
+  { id: 'omnivoice', match: /(^|[/@._-])omnivoice($|[/@._-])/i },
 ];
 
 const IGNORED_DIRS = new Set([
@@ -87,6 +99,23 @@ const SOURCE_EXTENSIONS = new Set([
   '.go',
   '.rs',
 ]);
+
+const COMMERCIAL_DIR_NAMES = new Set([
+  'ee',
+  'enterprise',
+  'commercial',
+  'premium',
+  'proprietary',
+]);
+
+function isCommercialSpecifier(specifier) {
+  if (typeof specifier !== 'string' || specifier.length === 0) return false;
+  return (
+    /(?:^|\/)(?:ee|enterprise|commercial|premium|proprietary)(?:\/|$)/i.test(specifier) ||
+    /^@[^/]+\/(?:ee|enterprise|commercial|premium|proprietary)(?:\/|$)/i.test(specifier) ||
+    /\.ee(?:\.|$)/i.test(specifier)
+  );
+}
 
 const ADR031_FORBIDDEN_DIRS = new Set([
   'apps',
@@ -381,28 +410,39 @@ export function scanEePathsAndImports(repoDir) {
   walkRepo(repoDir, {
     onDir(fullPath, relPath, dirName) {
       const norm = relPath.replace(/\\/g, '/');
-      if (dirName !== 'ee' && dirName !== 'enterprise') return;
+      const lowerName = dirName.toLowerCase();
+      if (!COMMERCIAL_DIR_NAMES.has(lowerName)) return;
       // Ignore Git object fanout directories (`*.git/objects/ee` or `objects/ee`)
-      if (/(^|\/)(?:\.git|[^/]+\.git|objects)\/ee$/i.test(norm) || /\/objects\/ee$/i.test(norm)) {
+      if (
+        /(^|\/)(?:\.git|[^/]+\.git|objects)\/(?:ee|enterprise|commercial|premium|proprietary)$/i.test(norm)
+      ) {
         return;
       }
       violations.push({
         type: 'COMMERCIAL_EE_DIR',
         subject: norm,
         file: fullPath,
-        message: `Commercial directory "${norm}" (${dirName}/) is forbidden by QuantOS License Firewall`,
+        message: `Commercial directory "${norm}" (${lowerName}/) is forbidden by QuantOS License Firewall`,
       });
     },
     onFile(fullPath, relPath, fileName) {
       const ext = path.extname(fileName).toLowerCase();
-      if (!SOURCE_EXTENSIONS.has(ext)) return;
       const norm = relPath.replace(/\\/g, '/');
-      if (
+      const isFirewallSelf =
         norm.startsWith('infra/license-firewall') ||
-        norm.startsWith('tools/license-firewall')
-      ) {
-        return;
+        norm.startsWith('tools/license-firewall');
+
+      // Commercial filename suffix pattern (`*.ee.*`), e.g. billing.ee.ts.
+      if (!isFirewallSelf && /\.ee\./i.test(fileName)) {
+        violations.push({
+          type: 'COMMERCIAL_EE_FILE',
+          subject: norm,
+          file: fullPath,
+          message: `Forbidden commercial filename pattern "*.ee.*": ${norm}`,
+        });
       }
+
+      if (!SOURCE_EXTENSIONS.has(ext) || isFirewallSelf) return;
 
       let content;
       try {
@@ -417,26 +457,24 @@ export function scanEePathsAndImports(repoDir) {
         let matched = false;
 
         if (['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'].includes(ext)) {
-          if (
-            /^\s*(?:import\b[^;\n]*\bfrom\s+|import\s*\(|export\b[^;\n]*\bfrom\s+|(?:const|let|var)\s+[^=\n]+=\s*require\s*\()\s*['"`](?:[^'"`]*\/)?(?:ee|enterprise)(?:\/[^'"`]*)?['"`]/.test(line) ||
-            /^\s*(?:import\b[^;\n]*\bfrom\s+|import\s*\(|(?:const|let|var)\s+[^=\n]+=\s*require\s*\()\s*['"`]@[^/'"`]+\/(?:ee|enterprise)(?:\/[^'"`]*)?['"`]/.test(line)
-          ) {
+          const m = /^\s*(?:import\b[^;\n]*\bfrom\s+|import\s*\(|export\b[^;\n]*\bfrom\s+|(?:const|let|var)\s+[^=\n]+=\s*require\s*\()\s*['"`]([^'"`]+)['"`]/.exec(line);
+          if (m && isCommercialSpecifier(m[1])) {
             matched = true;
           }
         } else if (ext === '.py') {
           if (
-            /^\s*(?:from\s+(?:[a-zA-Z0-9_]+\.)*(?:ee|enterprise)(?:\.[a-zA-Z0-9_.*]+)?\s+import|import\s+(?:[a-zA-Z0-9_]+\.)*(?:ee|enterprise)(?:\.[a-zA-Z0-9_]+)?(?:\s|$|,))/.test(line)
+            /^\s*(?:from\s+(?:[a-zA-Z0-9_]+\.)*(?:ee|enterprise|commercial|premium|proprietary)(?:\.[a-zA-Z0-9_.*]+)?\s+import|import\s+(?:[a-zA-Z0-9_]+\.)*(?:ee|enterprise|commercial|premium|proprietary)(?:\.[a-zA-Z0-9_]+)?(?:\s|$|,))/.test(line)
           ) {
             matched = true;
           }
         } else if (ext === '.go') {
-          if (/^\s*(?:import\s+)?(?:[a-zA-Z0-9_.]+\s+)?["'][^"']*\/(?:ee|enterprise)(?:\/[^"']*)?["']/.test(line)) {
+          if (/^\s*(?:import\s+)?(?:[a-zA-Z0-9_.]+\s+)?["'][^"']*\/(?:ee|enterprise|commercial|premium|proprietary)(?:\/[^"']*)?["']/.test(line)) {
             matched = true;
           }
         } else if (ext === '.rs') {
           if (
-            /^\s*(?:pub\s+)?mod\s+(?:ee|enterprise)\s*;/.test(line) ||
-            /\b(?:crate|super|self)::(?:ee|enterprise)::/.test(line)
+            /^\s*(?:pub\s+)?mod\s+(?:ee|enterprise|commercial|premium|proprietary)\s*;/.test(line) ||
+            /\b(?:crate|super|self)::(?:ee|enterprise|commercial|premium|proprietary)::/.test(line)
           ) {
             matched = true;
           }
@@ -447,7 +485,7 @@ export function scanEePathsAndImports(repoDir) {
             type: 'COMMERCIAL_EE_IMPORT',
             subject: `${norm}:${i + 1}`,
             file: `${fullPath}:${i + 1}`,
-            message: `Forbidden import/reference to commercial ee/ or enterprise/ path: ${line.trim()}`,
+            message: `Forbidden import/reference to commercial ee/enterprise/commercial/premium/proprietary path: ${line.trim()}`,
           });
         }
       }
@@ -990,6 +1028,33 @@ export function auditRepo(repoDir, options = {}) {
   };
 }
 
+export function buildFirewallReport(report) {
+  const violations = Array.isArray(report?.violations) ? report.violations : [];
+  return {
+    schemaVersion: '1.0',
+    verdict: report?.ok ? 'ALLOW' : 'DENY',
+    ok: report?.ok === true,
+    repoName: String(report?.repoName ?? 'unknown'),
+    stats: {
+      upstreamsChecked: Number(report?.upstreamsChecked ?? 0),
+      packagesChecked: Number(report?.packagesChecked ?? 0),
+      lockfilesChecked: Number(report?.lockfilesChecked ?? 0),
+      goModulesChecked: Number(report?.goModulesChecked ?? 0),
+      cargoDepsChecked: Number(report?.cargoDepsChecked ?? 0),
+      composeImagesChecked: Number(report?.composeImagesChecked ?? 0),
+      dockerfileImagesChecked: Number(report?.dockerfileImagesChecked ?? 0),
+      diffLinesScanned: Number(report?.diffLinesScanned ?? 0),
+    },
+    violations: violations.map((v) => ({
+      type: String(v?.type ?? 'UNKNOWN'),
+      subject: String(v?.subject ?? ''),
+      file: String(v?.file ?? ''),
+      message: String(v?.message ?? ''),
+    })),
+    toolVersion: FIREWALL_TOOL_VERSION,
+  };
+}
+
 function parseArgs(argv) {
   const defaultRoot = path.resolve(__dirname, '..');
   const opts = {
@@ -1001,6 +1066,7 @@ function parseArgs(argv) {
     diffBase: '',
     diffHead: '',
     sbomOut: '',
+    reportOut: '',
     json: false,
   };
 
@@ -1034,11 +1100,19 @@ function parseArgs(argv) {
       opts.sbomOut = argv[++i];
     } else if (a.startsWith('--sbom-out=')) {
       opts.sbomOut = a.slice('--sbom-out='.length);
+    } else if (a === '--report-out' && argv[i + 1]) {
+      opts.reportOut = argv[++i];
+    } else if (a.startsWith('--report-out=')) {
+      opts.reportOut = a.slice('--report-out='.length);
+    } else if (a === '--json-out' && argv[i + 1]) {
+      opts.reportOut = argv[++i];
+    } else if (a.startsWith('--json-out=')) {
+      opts.reportOut = a.slice('--json-out='.length);
     } else if (a === '--json') {
       opts.json = true;
     } else if (a === '--help' || a === '-h') {
       console.log(
-        'Usage: node infra/license-firewall.mjs [--root <dir>] [--repo-name <name>] [--strict-manifests] [--secret-scan] [--adr031|--no-adr031] [--diff-base <ref>] [--diff-head <ref>] [--sbom-out <file>] [--json]',
+        'Usage: node infra/license-firewall.mjs [--root <dir>] [--repo-name <name>] [--strict-manifests] [--secret-scan] [--adr031|--no-adr031] [--diff-base <ref>] [--diff-head <ref>] [--sbom-out <file>] [--report-out <file>] [--json]',
       );
       process.exit(0);
     }
@@ -1090,6 +1164,15 @@ if (isDirectRun) {
       const sbomPath = path.resolve(opts.sbomOut);
       fs.mkdirSync(path.dirname(sbomPath), { recursive: true });
       fs.writeFileSync(sbomPath, JSON.stringify(report.sbom, null, 2));
+    }
+
+    if (opts.reportOut) {
+      const reportPath = path.resolve(opts.reportOut);
+      fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+      fs.writeFileSync(
+        reportPath,
+        `${JSON.stringify(buildFirewallReport(report), null, 2)}\n`,
+      );
     }
 
     if (opts.json) {
