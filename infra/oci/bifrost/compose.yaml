@@ -9,11 +9,11 @@ name: quant-bifrost-sidecar
 
 services:
   bifrost:
-    image: ${BIFROST_OSS_IMAGE:-maximhq/bifrost@sha256:0000000000000000000000000000000000000000000000000000000000000001}
+    image: ${BIFROST_OSS_IMAGE:-maximhq/bifrost@sha256:f258ac001ad64e708be5b477f1648683cc1edc6dbe693aa48195a0526caa7fac}
     container_name: quant-spine-bifrost
     restart: unless-stopped
     read_only: true
-    user: "65532:65532"
+    user: "1000:0"
     cap_drop:
       - ALL
     security_opt:
