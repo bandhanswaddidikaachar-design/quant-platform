@@ -70,7 +70,7 @@ jobs:
       # The caller's GITHUB_TOKEN cannot clone this private repo, so the firewall
       # is fetched as an action (allowed by this repo's Actions access setting).
       - name: Enforce QuantOS License, EE-Path & Secret Firewall (Fail-Closed)
-        uses: Kundan854410/quant-platform/.github/actions/license-firewall@main
+        uses: bandhanswaddidikaachar-design/quant-platform/.github/actions/license-firewall@main
         with:
           root: target-repo
           repo-name: ${{ inputs.repo_name }}
